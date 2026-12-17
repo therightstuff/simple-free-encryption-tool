@@ -1,15 +1,16 @@
 {
   "name": "simple-free-encryption-tool",
-  "version": "5.0.1",
-  "description": "Simple Free RSA / AES Encryption and Decryption",
+  "version": "5.1.0",
+  "description": "AES, RSA, elliptic curve and experimental hybrid encryption for Node and browsers",
   "main": "index.js",
   "scripts": {
     "test:browser": "node scripts/browser-interop.mjs",
-    "build": "npm run test && esbuild src/windowSfet.js --bundle --platform=browser --outfile=dist/js/windowSfet.js && echo 'Build complete.'",
+    "build": "npm run test && esbuild src/windowSfet.js --bundle --platform=browser --outfile=dist/js/windowSfet.js && esbuild src/noble.js --bundle --platform=browser --global-name=sfetNoble --outfile=dist/js/noble.js && echo 'Build complete.'",
     "test": "jest --coverage && coverage-badge-creator",
     "package-upgrade": "npx npm-check-updates -u",
     "lint": "eslint . --max-warnings 0",
-    "verify": "npm run lint && npm run build && npm run test:browser"
+    "verify": "npm run lint && npm run build && npm run test:release && npm run test:browser",
+    "test:release": "node scripts/known-answers.mjs && node scripts/packed-release.mjs"
   },
   "repository": {
     "type": "git",
@@ -49,6 +50,7 @@
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
+    "@noble/post-quantum": "0.8.0",
     "coverage-badge-creator": "^2.2.1",
     "esbuild": "^0.28.2",
     "eslint": "^10.17.0",
@@ -62,5 +64,13 @@
   "files": [
     "/src",
     "index.js"
-  ]
+  ],
+  "peerDependencies": {
+    "@noble/post-quantum": "0.8.0"
+  },
+  "peerDependenciesMeta": {
+    "@noble/post-quantum": {
+      "optional": true
+    }
+  }
 }

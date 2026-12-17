@@ -82,14 +82,14 @@ Historical C# interoperability examples are in [v2.0.14](https://github.com/ther
 A signature lets someone check that a message came from the holder of a particular private key and has stayed intact. The message remains readable. Give the recipient your public key through a channel they trust. Keep the private key secret.
 
 ```js
-const keys = await sfet.rsa.generateKeys(2048);
+const keys = await sfet.rsa.generateKeys(4096);
 const signature = sfet.rsa.sign(keys.private, 'Approved');
 const valid = sfet.rsa.verify(keys.public, 'Approved', signature); // true
 ```
 
 ## Send a short secret
 
-If an integration requires RSA encryption of a short secret, use `await sfet.rsa.encrypt(publicKey, secret)` and `await sfet.rsa.decrypt(privateKey, encrypted)`. RSA has a small message-size limit. Use sealed messages for ordinary text. RSA key generation also accepts an optional callback with `(error, keys)`.
+If an integration requires RSA encryption of a short secret, use `await sfet.rsa.encrypt(publicKey, secret)` and `await sfet.rsa.decrypt(privateKey, encrypted)`. RSA has a small message-size limit. Use sealed messages for ordinary text. RSA key generation also accepts an optional callback with `(error, keys)`. RSA below 3072 bits is discouraged. At 3072 bits the package advises upgrading to 4096 or hybrid encryption. [Check warning bands and migrate](migration/index.md).
 
 ## Calculate a checksum
 

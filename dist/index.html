@@ -1,10 +1,13 @@
 <!DOCTYPE html>
 <html lang="en">
     <head>
+        <meta charset="utf-8">
+        <meta name="viewport" content="width=device-width, initial-scale=1">
         <title>Simple Free Encryption Tool</title>
         <script src="js/jquery-3.1.1.min.js"></script>
 
         <script src="js/windowSfet.js"></script>
+        <script src="js/noble.js"></script>
 
         <script language="javascript">
             /* exported downloadRsaKey, hashMD5, hashSHA256, generateKeys, updateRSAKeys, encryptRSA, decryptRSA, signRSA, verifyRSA, generateRandomKey, encryptAESText, decryptAESText, encryptAESFile, decryptAESFile */
@@ -64,6 +67,7 @@
             }
 
             function statusForField(fieldId) {
+                if (fieldId.startsWith('trial')) return 'trialStatus';
                 if (fieldId === 'aesKey') return 'aesKeyStatus';
                 if (fieldId === 'aesEncryptedText') return 'aesDecryptStatus';
                 if (fieldId.startsWith('aes')) return 'aesStatus';
@@ -174,6 +178,7 @@
                 notify(statusId, 'info', 'Generating RSA keys locally. This can take a moment.');
                 try {
                     await new Promise((resolve) => setTimeout(resolve, 750));
+                    clearStatus('inspectStatus');
                     keys = await sfet.rsa.generateKeys($('#keySize').val());
                     $('#rsaPublicKey').val(keys.public);
                     $('#rsaPrivateKey').val(keys.private);
@@ -488,6 +493,145 @@
                 return `<button type="button" class="icon-button" data-testid="download-${fieldId}" title="Download ${label}" aria-label="Download ${label}" onclick="downloadRsaKey('${fieldId}', '${filename}', '${label}')">${icon('<path d="M12 3v11"/><path d="m8 10 4 4 4-4"/><path d="M5 20h14"/>')}</button>`;
             }
 
+            function guide(path, label) {
+                return '<a target="_blank" rel="noopener noreferrer" title="Read ' + label + ' on GitHub" href="https://github.com/therightstuff/simple-free-encryption-tool/blob/master/docs/' + path + '.md">' + label + '</a>';
+            }
+
+            function inspectRsa() {
+                try {
+                    const key = sfet.rsa.inspectKey(valueFor('rsaPublicKey').trim());
+                    const message = key.code ? 'Upgrade to RSA-4096 or hybrid X-Wing.' : 'Preferred classical size.';
+                    notify('inspectStatus', 'info', key.bits + '-bit RSA. ' + message + ' All RSA sizes remain vulnerable to quantum attacks.');
+                } catch {
+                    notify('inspectStatus', 'error', 'Generate a key pair or paste a valid public PEM above.', ['rsaPublicKey']);
+                }
+            }
+
+            async function agreeAndSeal(client, pair, peer, text) {
+                const salt = crypto.getRandomValues(new Uint8Array(32));
+                const context = 'sfet-demo/agreement/v1';
+                const [sender, reader] = await Promise.all([
+                    client.agreement.derive(pair.privateKey, peer.publicKey, salt, context),
+                    client.agreement.derive(peer.privateKey, pair.publicKey, salt, context)
+                ]);
+                const result = await client.aes.seal(sender, text);
+                if (await client.aes.open(reader, result) !== text) throw new Error('Agreement failed');
+                return result;
+            }
+
+            async function compareMessage(client, pair, signing, text) {
+                if (signing) {
+                    const signature = await client.signatures.sign(pair.privateKey, text);
+                    if (!await client.signatures.verify(pair.publicKey, text, signature)) throw new Error('Verification failed');
+                    return signature;
+                }
+                const record = await client.recipient.encrypt(pair.publicKey, text);
+                if (await client.recipient.decrypt(pair.privateKey, record) !== text) throw new Error('Recovery failed');
+                return record;
+            }
+
+            async function exercise(client, suite, signing, text, agreement) {
+                const pair = await client.keys.generate(suite);
+                const peer = agreement ? await client.keys.generate(suite) : null;
+                const publicRecord = client.keys.exportKey(pair.publicKey);
+                const start = performance.now();
+                const result = peer ? await agreeAndSeal(client, pair, peer, text)
+                    : await compareMessage(client, pair, signing, text);
+                const time = (performance.now() - start).toFixed(2);
+                const size = value => new TextEncoder().encode(value).length;
+                const row = document.createElement('li');
+                const algorithm = document.getElementById('trialSuite').selectedOptions[0].text;
+                row.textContent = [algorithm, size(text) + ' message bytes', size(JSON.stringify(publicRecord)) + ' public key bytes',
+                    size(result) + (signing ? ' signature bytes' : ' ciphertext bytes'), time + ' ms'].join(' · ');
+                document.getElementById('trialHistory').prepend(row);
+                document.getElementById('trialResult').value = result;
+                if (peer) return 'Both peers derived matching AES keys independently. The second peer opened the first peer’s note.';
+                return signing ? 'Signature verified against your message.' : 'Decrypted text matches your message.';
+            }
+
+            async function migrateSample(client) {
+                const rsa = await client.rsa.generateKeys(2048);
+                const hybrid = await client.keys.generate('xwing10');
+                const plan = await client.migration.plan([
+                    { id: 'old', keys: { rsa: rsa.public }, allow: 'rsa' },
+                    { id: 'new', keys: { xwing10: hybrid.publicKey } }
+                ]);
+                if (!plan.routes.every(route => route.ready)) throw new Error('Missing route');
+                const original = await client.rsa.encrypt(rsa.public, 'Meet at noon');
+                const replacement = await client.migration.reEncrypt({ format: 'rsa', key: rsa.private, record: original }, hybrid);
+                const recovered = await client.rsa.decrypt(rsa.private, original);
+                if (!replacement.verified || recovered !== 'Meet at noon') throw new Error('Migration failed');
+                return 'The RSA reader recovered “Meet at noon”. The hybrid replacement was verified. ' +
+                    plan.legacyCount + ' legacy reader remains. Anyone who breaks the old RSA key can still read the same message.';
+            }
+
+            function bindTrial(button, reset, status, run) {
+                button.onclick = async () => {
+                    button.disabled = reset.disabled = true;
+                    notify(status, 'info', 'Creating local keys and checking the result…');
+                    try {
+                        notify(status, 'success', await run());
+                    } catch {
+                        notify(status, 'error', 'Could not verify this run. Check provider support and retry with the sample.');
+                    } finally {
+                        button.disabled = reset.disabled = false;
+                    }
+                };
+            }
+
+            async function startTrials(factory = window.sfetNoble) {
+                const byId = id => document.getElementById(id);
+                const select = byId('trialSuite');
+                const run = byId('trialRun');
+                const message = byId('trialText');
+                const migrate = byId('migrateRun');
+                const setup = 'X-Wing needs the local js/noble.js companion. See provider setup.';
+                const agreement = () => select.selectedOptions[0].dataset.curve;
+                const suite = () => agreement() || select.value;
+                const signing = () => select.selectedOptions[0].parentElement.hasAttribute('data-sign');
+                try {
+                    const providers = factory ? [await factory()] : [];
+                    const client = await sfet.createClient({ providers });
+                    const capabilities = await client.capabilities();
+                    const available = suite => capabilities.find(item => item.suite === suite && item.available);
+                    select.onchange = () => {
+                        const selected = available(suite());
+                        run.disabled = !selected;
+                        run.textContent = signing() ? 'Sign and verify' : 'Encrypt and decrypt';
+                        if (agreement()) run.textContent = 'Agree on a key and test it';
+                        const help = select.value === 'xwing10' ? setup : 'Unavailable here. Check provider setup or use another supported browser.';
+                        const note = selected?.experimental ? ' (experimental)' : '';
+                        byId('trialProvider').textContent = selected ? 'Using ' + selected.provider + note : help;
+                        byId('trialResult').value = '';
+                        clearStatus('trialStatus');
+                    };
+                    select.onchange();
+                    message.oninput = select.onchange;
+                    bindTrial(run, byId('trialReset'), 'trialStatus', async () => {
+                        select.disabled = message.disabled = true;
+                        try {
+                            return await exercise(client, suite(), signing(), message.value, agreement());
+                        } finally {
+                            select.disabled = message.disabled = false;
+                        }
+                    });
+                    byId('trialReset').onclick = () => {
+                        message.value = message.defaultValue;
+                        byId('trialHistory').replaceChildren();
+                        select.onchange();
+                    };
+                    migrate.disabled = true;
+                    clearStatus('migrateStatus');
+                    if (!available('xwing10')) return notify('migrateStatus', 'info', setup);
+                    migrate.disabled = false;
+                    bindTrial(migrate, byId('migrateReset'), 'migrateStatus', () => migrateSample(client));
+                    byId('migrateReset').onclick = () => clearStatus('migrateStatus');
+                } catch {
+                    byId('trialProvider').textContent = 'Check provider setup and open this page on localhost or HTTPS.';
+                    notify('migrateStatus', 'error', setup);
+                }
+            }
+
             function renderDemo() {
                 if (document.getElementById('sfetDemo')) return;
                 const surface = document.createElement('template');
@@ -496,8 +640,9 @@
                         <header class="hero">
                             <p class="eyebrow">Browser encryption demo</p>
                             <h1>Simple Free Encryption Tool</h1>
-                            <p class="lede">Explore hashing, RSA, and AES with the same library used in Node.js. Deliberately copy or download values when you need to use them outside this page.</p>
+                            <p class="lede">Explore AES, RSA, elliptic curves, post-quantum encryption and signatures with the same library used in Node.js. Deliberately copy or download values when you need to use them outside this page.</p>
                             <p class="privacy-note"><strong>Local-only processing.</strong> Your text, keys, and results stay in this page until you explicitly copy a value or download a file. Refreshing clears the page.</p>
+                            <nav class="actions" aria-label="GitHub guides">${guide('quick-start','Quick start')} ${guide('introduction','Introduction')} ${guide('algorithms/index','Algorithm guides')} ${guide('providers','Providers')} ${guide('migration/index','Migration')}</nav>
                         </header>
                         <div class="tools">
                             <details id="demo-aes" open>
@@ -523,12 +668,14 @@
                             <details id="demo-rsa" open>
                                 <summary title="Show or hide RSA tools">RSA keys, encryption, and signing</summary>
                                 <div class="section-content">
-                                    <p class="section-intro">RSA is for short secrets and signatures. Generate keys locally, then copy or download only the PEM values you deliberately choose to export.</p>
-                                    <div class="rsa-generation"><div class="actions"><label class="field" for="keySize">Key size<select id="keySize" title="Select RSA key size"><option value="2048" selected>2048 bits</option><option value="4096">4096 bits</option></select></label><button id="generateRsaKeys" data-testid="generate-rsa-keys" type="button" title="Generate a new RSA key pair" onclick="generateKeys()">Generate key pair</button></div><p id="rsaStatus" data-testid="rsa-status" class="status field-status" role="status" aria-live="polite"></p></div>
+                                    <p class="section-intro">RSA is for short secrets and signatures. Avoid sizes below 3072 bits. At 3072 bits, upgrade to 4096 or hybrid X-Wing. ${guide('migration/index', 'Moving beyond RSA')}</p>
+                                    <div class="rsa-generation"><div class="actions"><label class="field" for="keySize">Key size<select id="keySize" title="Select RSA key size"><option value="2048">2048 bits</option><option value="3072">3072 bits</option><option value="4096" selected>4096 bits</option></select></label><button id="generateRsaKeys" data-testid="generate-rsa-keys" type="button" title="Generate a new RSA key pair" onclick="generateKeys()">Generate key pair</button></div><p id="rsaStatus" data-testid="rsa-status" class="status field-status" role="status" aria-live="polite"></p></div>
                                     <div class="form-grid">
                                         <div class="field"><label for="rsaPublicKey">RSA public key</label><div class="value-control"><textarea id="rsaPublicKey" title="RSA public key in PEM format" oninput="updateRSAKeys()"></textarea>${copyButton('rsaPublicKey', 'RSA public key', 'copy-rsaPublicKey')}${downloadButton('rsaPublicKey', 'sfet-public-key.pem', 'RSA public key')}</div></div>
                                         <div class="field"><label for="rsaPrivateKey">RSA private key</label><div class="value-control"><textarea id="rsaPrivateKey" title="RSA private key in PEM format" oninput="updateRSAKeys()"></textarea>${copyButton('rsaPrivateKey', 'RSA private key', 'copy-rsaPrivateKey')}${downloadButton('rsaPrivateKey', 'sfet-private-key.pem', 'RSA private key')}</div><p class="field-help">Anyone with this key can decrypt and sign. Keep it private.</p></div>
                                     </div>
+                                    <div class="actions"><button id="inspectRsa" class="secondary" type="button" title="Inspect the current public key locally">Inspect public key</button></div>
+                                    <p id="inspectStatus" role="status" class="status"></p>
                                     <div class="transform-grid">
                                         <div class="field"><label for="rsaPlaintext">RSA message</label><div class="value-control single"><textarea id="rsaPlaintext" title="RSA plaintext or decrypted result"></textarea>${copyButton('rsaPlaintext', 'RSA message', 'copy-rsaPlaintext')}</div></div>
                                         <div class="transform-actions"><button type="button" data-testid="encrypt-rsa" title="Encrypt with the RSA public key" onclick="encryptRSA()">Encrypt →</button><button type="button" data-testid="decrypt-rsa" class="secondary" title="Decrypt with the RSA private key" onclick="decryptRSA()">← Decrypt</button><p id="rsaTextStatus" class="status transform-status" role="status" aria-live="polite"></p></div>
@@ -539,6 +686,65 @@
                                         <div class="transform-actions"><button type="button" data-testid="sign-rsa" title="Sign the RSA message" onclick="signRSA()">Sign →</button><button type="button" data-testid="verify-rsa" class="secondary" title="Verify the RSA signature" onclick="verifyRSA()">← Verify</button><p id="rsaSigningStatus" class="status transform-status" role="status" aria-live="polite"></p></div>
                                         <div class="field"><span class="field-label">Verification result</span><div class="value-control single"><output id="rsaVerified" title="RSA signature verification result" aria-label="Signature verification result" aria-live="polite"></output>${copyButton('rsaVerified', 'verification result', 'copy-rsaVerified')}</div></div>
                                     </div>
+                                </div>
+                            </details>
+                            <details id="demo-compare" open>
+                                <summary title="Show or hide algorithm comparisons">Compare classical, post-quantum and hybrid keys</summary>
+                                <div class="section-content">
+                                    <p class="section-intro">Try one message with different algorithms. Each run generates a disposable key pair. X-Wing combines X25519 and ML-KEM-768 to protect an AES key. It follows draft 10. ${guide('algorithms/index', 'How the algorithms work')}</p>
+                                    <div class="form-grid">
+                                        <div class="field">
+                                            <label for="trialSuite">Algorithm</label>
+                                            <select id="trialSuite" title="Select an operation and algorithm">
+                                                <optgroup label="Encrypt and decrypt">
+                                                    <option value="xwing10">Hybrid · X-Wing</option>
+                                                    <option value="x25519">X25519</option>
+                                                    <option value="p256">P-256</option>
+                                                    <option value="p384">P-384</option>
+                                                    <option value="mlkem768">ML-KEM-768</option>
+                                                </optgroup>
+                                                <optgroup label="Agree on a shared AES key">
+                                                    <option value="agree-x25519" data-curve="x25519">X25519 agreement</option>
+                                                    <option value="agree-p256" data-curve="p256">P-256 agreement</option>
+                                                    <option value="agree-p384" data-curve="p384">P-384 agreement</option>
+                                                </optgroup>
+                                                <optgroup label="Sign and verify" data-sign>
+                                                    <option value="dual1">Dual · Ed25519 + ML-DSA-65</option>
+                                                    <option value="ed25519">Ed25519</option>
+                                                    <option value="ecdsa256">ECDSA P-256</option>
+                                                    <option value="ecdsa384">ECDSA P-384</option>
+                                                    <option value="mldsa65">ML-DSA-65</option>
+                                                </optgroup>
+                                            </select>
+                                            <p id="trialProvider" role="status" class="field-help">Checking local providers…</p>
+                                        </div>
+                                        <div class="field">
+                                            <label for="trialText">Sample message</label>
+                                            <div class="value-control single"><input id="trialText" title="Edit the local sample message" autocomplete="off" value="Meet at noon">${copyButton('trialText', 'sample message')}</div>
+                                        </div>
+                                    </div>
+                                    <div class="actions">
+                                        <button id="trialRun" type="button" disabled title="Run the selected operation with fresh keys">Encrypt and decrypt</button>
+                                        <button id="trialReset" type="button" class="secondary" title="Clear comparisons and restore the sample">Reset comparisons</button>
+                                    </div>
+                                    <p id="trialStatus" class="status" role="status"></p>
+                                    <div class="field">
+                                        <label for="trialResult">Latest ciphertext or signature</label>
+                                        <div class="value-control single"><textarea id="trialResult" readonly title="Encoded output of the most recent run"></textarea>${copyButton('trialResult', 'latest output')}</div>
+                                        <p class="field-help">Sizes include encoding and show one public key per peer. Times cover the operations after key generation and vary with local load. ${guide('providers', 'Provider setup and limitations')}</p>
+                                        <ol id="trialHistory"></ol>
+                                    </div>
+                                </div>
+                            </details>
+                            <details id="demo-migrate" open>
+                                <summary title="Show or hide migration walkthrough">Migrate a message while keeping an older reader</summary>
+                                <div class="section-content">
+                                    <p class="section-intro">Send “Meet at noon” to an RSA-only reader and a hybrid reader. This exercise generates its own disposable RSA-2048 and X-Wing keys. ${guide('migration/index', 'Migration guide')}</p>
+                                    <div class="actions">
+                                        <button id="migrateRun" type="button" title="Plan delivery and verify a hybrid replacement" disabled>Run sample migration</button>
+                                        <button id="migrateReset" type="button" title="Clear the migration report" class="secondary">Reset migration</button>
+                                    </div>
+                                    <p id="migrateStatus" role="status" class="status"></p>
                                 </div>
                             </details>
                             <details id="demo-sha256" open><summary title="Show or hide SHA-256 tools">SHA-256 checksum</summary><div class="section-content"><p class="section-intro">Create a checksum to compare with a separately trusted value. A checksum does not encrypt text or prove who sent it.</p><div class="form-grid"><div class="field"><label for="sha256Plaintext">Text to hash</label><div class="value-control single"><textarea id="sha256Plaintext" title="Text for SHA-256 hashing"></textarea>${copyButton('sha256Plaintext', 'SHA-256 input', 'copy-sha256Plaintext')}</div></div><div class="field"><label for="sha256Hash">SHA-256 hash</label><div class="value-control single"><textarea id="sha256Hash" readonly title="SHA-256 hash result"></textarea>${copyButton('sha256Hash', 'SHA-256 hash', 'copy-sha256Hash')}</div></div></div><div class="actions"><button type="button" data-testid="hash-sha256" title="Calculate SHA-256 hash" onclick="hashSHA256()">Calculate hash</button></div><p id="sha256Status" data-testid="sha256-status" class="status tool-status" role="status" aria-live="polite"></p></div></details>
@@ -553,6 +759,9 @@
             // Call this code when the page is done loading.
             $(function () {
                 renderDemo();
+                document.getElementById('inspectRsa').onclick = inspectRsa;
+                document.getElementById('rsaPublicKey').addEventListener('input', () => clearStatus('inspectStatus'));
+                startTrials();
                 $(document).on('input change', 'input, textarea, select', function () {
                     clearFieldError(this.id);
                 });
@@ -606,6 +815,7 @@
             .hero h1 { margin: 0; font-size: clamp(2rem, 5vw, 3.5rem); line-height: 1.05; letter-spacing: -.045em; }
             .lede { max-width: 64ch; margin: 1rem 0; color: #42526b; font-size: 1.06rem; line-height: 1.65; }
             .privacy-note, .mode-description { margin: 1rem 0; padding: .85rem 1rem; border: 1px solid #adc4e9; border-radius: 10px; color: #263b66; background: #e9f1ff; line-height: 1.45; }
+            #trialHistory { padding-left: 1.25rem; line-height: 1.65; overflow-wrap: anywhere; }
             .tools { display: grid; gap: 1rem; }
             details { overflow: hidden; border: 1px solid #d6deeb; border-radius: 14px; background: #fff; box-shadow: 0 10px 28px rgba(25, 48, 89, .07); }
             summary { display: flex; align-items: center; justify-content: space-between; gap: 1rem; padding: 1.05rem 1.2rem; cursor: pointer; font-size: 1.13rem; font-weight: 760; }
@@ -739,8 +949,9 @@
             <tbody>
             <tr>
                 <td colspan="2" class="align-center"><select id="keySize">
-                    <option value="2048" selected="selected">2048</option>
-                    <option value="4096">4096</option>
+                    <option value="2048">2048</option>
+                    <option value="3072">3072</option>
+                    <option value="4096" selected>4096</option>
                 </select>-bit <button onclick="generateKeys()">Generate New Key Pair!</button></td>
             </tr>
             <tr>

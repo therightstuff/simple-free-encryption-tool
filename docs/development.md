@@ -12,7 +12,15 @@ Run the complete definition-of-done check:
 npm run verify
 ```
 
-This runs lint, unit tests with coverage, the browser bundle build, and the real-browser checks. Unit tests run once through `npm run build`. The browser checks then exercise the freshly built bundle and the demo. Failures stop verification with a nonzero exit status.
+This runs lint, unit tests with coverage, both browser builds, release checks and a real browser. Unit tests run once through `npm run build`. Failures stop verification with a nonzero exit status.
+
+### Check the release
+
+After building, `npm run test:release` checks published X-Wing draft 10, NIST ACVP and RFC curve vectors and Markdown targets. It packs the checkout into a disposable directory, installs it without the optional peer, then adds the pinned peer and runs the Node guides. npm needs cache access and may contact the registry. The temporary install disables lifecycle scripts and is removed on exit.
+
+The browser runner exercises the rebuilt standalone demo, the browser quick start, historical 5.0.1 records and two-way Node interoperability. It simulates absent native ML algorithms to exercise the companion. Node 25 can emit experimental API warnings. Keep these visible. The build logs the size of each bundle. Review changes separately for the default `windowSfet.js` and the optional `noble.js`.
+
+### Browser configuration
 
 The browser runner needs an installed Chromium-compatible browser. It defaults to `/usr/bin/google-chrome`, as used in CI. On another system, set `CHROME_BIN` to the browser executable. For example, with Brave installed on macOS:
 

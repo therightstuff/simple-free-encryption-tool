@@ -2,6 +2,12 @@
 
 ## [Unreleased]
 
+### Added for 5.1.0
+
+- Encrypt recipient messages with elliptic curves, ML-KEM-768 or experimental hybrid X-Wing draft 10. Sign with Ed25519, ECDSA, ML-DSA-65 or both Ed25519 and ML-DSA-65. See [provider setup](docs/providers.md) for native support and the optional Noble companion.
+- Inspect RSA keys, plan mixed delivery, verify migrated records and rewrap AES keys. Existing RSA operations warn below 4096 bits without a new minimum. See [migration](docs/migration/index.md).
+- Learn with the [quick start](docs/quick-start.md), [algorithm guides](docs/algorithms/index.md) and local interactive comparisons. The new recipient and dual signature formats are experimental.
+
 ### Changed
 
 - AES now provides authenticated sealed messages with generated AES-256-GCM keys, explicit export controls, and interoperable sealed-message field extraction.

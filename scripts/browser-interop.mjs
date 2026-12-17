@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright-core';
+import { checkDemo } from './demo-transition.mjs';
+import { checkRecipients } from './recipient-interop.mjs';
 import sfet from '../index.js';
 
 const browser = await chromium.launch({
@@ -12,6 +14,12 @@ try {
     const page = await browser.newPage();
     page.setDefaultTimeout(5000);
     await page.addInitScript(() => {
+        document.addEventListener('DOMContentLoaded', () => {
+            const banner = document.createElement('div');
+            banner.textContent = 'Automated test · isolated browser';
+            banner.style.cssText = 'position:fixed;top:0;left:0;right:0;text-align:center;background:#213448;color:white;pointer-events:none;z-index:99999';
+            document.body.append(banner);
+        });
         const writes = [];
         const record = (kind, key) => writes.push({ kind, key: String(key ?? '') });
         for (const method of ['setItem', 'removeItem', 'clear']) {
@@ -42,6 +50,7 @@ try {
         return route.fulfill({ path: fileURLToPath(new URL(asset, demo)) });
     });
     await page.goto('http://localhost/');
+    await checkRecipients(page);
     const actionRequests = [];
     page.on('request', request => actionRequests.push(request.url()));
     await page.locator('#aesPlaintext').fill('Draft retained during initialization');
@@ -231,6 +240,7 @@ try {
     await assertStatus(page, '#aesKeyStatus', /could not copy|copy failed/i);
     assert.doesNotMatch(await page.getByTestId('aes-key-status').textContent() || '', new RegExp(aesKey));
 
+    await checkDemo(page);
     const publicPem = '-----BEGIN PUBLIC KEY-----\npublic-key\n-----END PUBLIC KEY-----\n';
     const privatePem = '-----BEGIN PRIVATE KEY-----\nprivate-key\n-----END PRIVATE KEY-----\n';
     await page.evaluate(() => {
