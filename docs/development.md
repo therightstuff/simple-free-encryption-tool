@@ -14,6 +14,8 @@ npm run verify
 
 This runs lint, unit tests with coverage, both browser builds, release checks and a real browser. Unit tests run once through `npm run build`. Failures stop verification with a nonzero exit status.
 
+The Jest command enables Node’s experimental VM modules so tests can load the real optional Noble provider through dynamic imports. This flag applies only to Jest. Coverage measures the configured source modules. The separate browser checks exercise the browser entry point and demo.
+
 ### Check the release
 
 After building, `npm run test:release` checks published X-Wing draft 10, NIST ACVP and RFC curve vectors and Markdown targets. It packs the checkout into a disposable directory, installs it without the optional peer, then adds the pinned peer and runs the Node guides. npm needs cache access and may contact the registry. The temporary install disables lifecycle scripts and is removed on exit.
@@ -22,11 +24,19 @@ The browser runner exercises the rebuilt standalone demo, the browser quick star
 
 ### Browser configuration
 
-The browser runner needs an installed Chromium-compatible browser. It defaults to `/usr/bin/google-chrome`, as used in CI. On another system, set `CHROME_BIN` to the browser executable. For example, with Brave installed on macOS:
+Run `npm run test:browser` after building, or use `npm run verify` for the full check. Both commands automatically try Chrome, Brave, Microsoft Edge, Chromium and Vivaldi, in that order. On macOS they also try Arc. An existing Playwright Chromium installation is the last fallback. The runner prints the selected executable and Chromium version.
+
+- **macOS** checks the system and user Applications folders.
+- **Windows** checks both Program Files folders and the user's local app data.
+- **Linux** checks standard executable directories, Snap and absolute directories on `PATH`.
+
+To require a particular browser, set `CHROME_BIN` to its executable. For example, on macOS run
 
 ```sh
-CHROME_BIN='/Applications/Brave Browser.app/Contents/MacOS/Brave Browser' npm run verify
+CHROME_BIN='/Applications/Brave Browser.app/Contents/MacOS/Brave Browser' npm run test:browser
 ```
+
+If that executable fails, the command stops. Automatic discovery only retries launch failures. A failed interoperability check always fails the run.
 
 Playwright launches a separate headless browser with a temporary profile and closes it after the checks. No personal browser profile is used.
 

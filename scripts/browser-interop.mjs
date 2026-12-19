@@ -3,14 +3,14 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright-core';
+import launchBrowser from './browser-launcher.js';
 import { checkDemo } from './demo-transition.mjs';
 import { checkRecipients } from './recipient-interop.mjs';
 import sfet from '../index.js';
 
-const browser = await chromium.launch({
-    executablePath: process.env.CHROME_BIN || '/usr/bin/google-chrome'
-});
+const { browser, executablePath } = await launchBrowser(chromium);
 try {
+    console.log('Testing with', executablePath, '(Chromium ' + browser.version() + ')');
     const page = await browser.newPage();
     page.setDefaultTimeout(5000);
     await page.addInitScript(() => {

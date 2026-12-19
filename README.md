@@ -1,6 +1,6 @@
 # simple-free-encryption-tool
 
-![](https://img.shields.io/badge/Coverage-96%25-83A603.svg?color=black&prefix=$coverage$)
+![](https://img.shields.io/badge/Coverage-100%25-83A603.svg?color=black&prefix=$coverage$)
 [![Known Vulnerabilities](https://snyk.io/test/github/therightstuff/simple-free-encryption-tool/badge.svg)](https://snyk.io/test/github/therightstuff/simple-free-encryption-tool)
 
 Encrypt text in Node.js and open it in a browser, or send a private message to someone whose public key you trust. Simple Free Encryption Tool supports shared-key encryption with AES, public-key encryption with RSA and elliptic curves, post-quantum encryption with ML-KEM, and hybrid encryption with X-Wing. You can also sign messages, verify signatures and calculate checksums.

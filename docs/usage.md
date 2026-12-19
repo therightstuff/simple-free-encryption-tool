@@ -103,4 +103,4 @@ Use `await sfet.sha256.hash(text)` to get a fingerprint you can compare with a t
 
 From the checkout, run `npm ci` to install dependencies, then `npm run build` to run the tests and rebuild the browser bundle. Use `npm test` for tests alone. The suite checks AES-GCM against [published OpenSSL examples](https://github.com/openssl/openssl/blob/master/test/recipes/30-test_evp_data/evpciph_aes_common.txt). Open `coverage/index.html` locally for the coverage report.
 
-After building, run `npm run test:browser` to check that Node.js and a real browser can open each other's messages. Set `CHROME_BIN` to your Chromium-based browser executable if it is outside the default Linux location.
+After building, run `npm run test:browser` to check that Node.js and a real browser can open each other's messages. The runner [detects installed Chromium browsers](development.md#browser-configuration) automatically. Set `CHROME_BIN` to require a specific executable.

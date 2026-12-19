@@ -138,3 +138,79 @@ describe('verified transition', () => {
         await expect(migration.rewrap(wrappedSource, pair, sealed.slice(0, -4))).rejects.toThrow();
     });
 });
+
+describe('migration safeguards', () => {
+    const { migration } = client;
+
+    test('malformed public keys and unknown minimums block otherwise eligible routes', async () => {
+        const malformed = keys.public.replace(/\n[^-]+\n/, '\nAA==\n');
+        const report = await migration.plan([
+            { ...legacy, keys: { [formats.RSA]: malformed } },
+            { ...legacy, id: 'unsupported', minimum: 'unknown' }
+        ]);
+        expect(report.blockedCount).toBe(2);
+        expect(report.routes[0].eligible).toEqual([]);
+        expect(report.routes[1].reason).toBe('Unknown minimum');
+        expect(report.routes[1].eligible).toEqual([formats.RSA]);
+    });
+
+    test('ML-KEM-only delivery reports post-quantum exposure and preserves text', async () => {
+        const suite = suites.ML_KEM_768;
+        const pair = await client.keys.generate(suite);
+        const routes = [{ id: 'reader', keys: { [suite]: pair.publicKey }, allow: suite }];
+        const result = await migration.deliver(routes, text);
+        expect(result.exposure).toBe('post-quantum');
+        expect(await migration.verifyDelivery(result.deliveries[0], pair.privateKey, text)).toBe(true);
+    });
+
+    test('invalid Unicode cannot be silently replaced during delivery', async () => {
+        await expect(migration.deliver([legacy], '\uD800')).rejects.toThrow('Valid text required');
+    });
+
+    test('GCM migration requires the original nonce', async () => {
+        const sealedKey = await aes.generateKey();
+        const input = { format: formats.GCM, key, record: fixture.gcm };
+        await expect(migration.reEncrypt(input, { sealedKey })).rejects.toThrow(aes.gcm.INVALID_NONCE_ERROR);
+    });
+
+    test('a different recovery result prevents a verified replacement', async () => {
+        const target = await client.keys.generate(suites.X25519);
+        // Model a reader returning the wrong record despite successful decryption.
+        const reader = jest.spyOn(client.recipient, 'decrypt').mockResolvedValueOnce('different');
+        try {
+            await expect(migration.reEncrypt(source, target)).rejects.toThrow('Recovery mismatch');
+        } finally {
+            reader.mockRestore();
+        }
+    });
+
+    test('rewraps canonical Base64 and then a recipient wrapper without changing the AES key', async () => {
+        const encoded = Buffer.from(key).toString('base64');
+        const record = await client.rsa.encrypt(keys.public, encoded);
+        const rsaSource = { ...wrappedSource, record, encoding: encodings.BASE64 };
+        const first = await client.keys.generate(suites.X25519);
+        const second = await client.keys.generate(suites.P256);
+        const wrappedKey = await migration.rewrap(rsaSource, first, sealed);
+        const input = { format: formats.RECIPIENT, key: first.privateKey, record: wrappedKey.record };
+        const replacement = await migration.rewrap(input, second, sealed);
+        expect(replacement.verified).toBe(true);
+        const raw = await client.recipient.unwrap(second.privateKey, replacement.record);
+        expect(Buffer.from(raw).toString('base64')).toBe(encoded);
+        await expect(client.recipient.unwrap(first.privateKey, replacement.record)).rejects.toThrow();
+    });
+
+    test('rejects a noncanonical Base64 wrapper even when it decodes to the correct AES key', async () => {
+        const target = await client.keys.generate(suites.X25519);
+        const unpadded = Buffer.from(key).toString('base64').replaceAll('=', '');
+        const record = await client.rsa.encrypt(keys.public, unpadded);
+        const input = { ...wrappedSource, record, encoding: encodings.BASE64 };
+        await expect(migration.rewrap(input, target, sealed)).rejects.toThrow('Key encoding mismatch');
+    });
+
+    test('rejects an unknown wrapper and a non-AES source key', async () => {
+        const target = await client.keys.generate(suites.X25519);
+        await expect(migration.rewrap({ format: 'unknown' }, target, sealed)).rejects.toThrow('Unknown key format');
+        const invalid = { format: formats.SEALED, key: target.privateKey };
+        await expect(migration.rewrap(invalid, target, sealed)).rejects.toThrow('AES-GCM key required');
+    });
+});

@@ -6,7 +6,7 @@
   "scripts": {
     "test:browser": "node scripts/browser-interop.mjs",
     "build": "npm run test && esbuild src/windowSfet.js --bundle --platform=browser --outfile=dist/js/windowSfet.js && esbuild src/noble.js --bundle --platform=browser --global-name=sfetNoble --outfile=dist/js/noble.js && echo 'Build complete.'",
-    "test": "jest --coverage && coverage-badge-creator",
+    "test": "node --experimental-vm-modules ./node_modules/jest/bin/jest.js --coverage && coverage-badge-creator",
     "package-upgrade": "npx npm-check-updates -u",
     "lint": "eslint . --max-warnings 0",
     "verify": "npm run lint && npm run build && npm run test:release && npm run test:browser",

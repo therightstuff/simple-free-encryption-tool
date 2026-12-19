@@ -178,3 +178,42 @@ test('invalid agreement and encapsulation keys cannot be advertised as ready', a
     bad.components[0] = Buffer.alloc(1184, 255).toString('base64url');
     await expect(sfet.keys.importKey(bad)).rejects.toThrow();
 });
+
+test('import rejects missing components and ambiguous Base64url spellings', async () => {
+    const pair = await sfet.keys.generate(suites.DUAL_1, { extractable: true });
+    const record = sfet.keys.exportKey(pair.privateKey);
+    await expect(sfet.keys.importKey({ ...record, components: [] })).rejects.toThrow('Invalid components');
+    await expect(sfet.keys.importKey({ ...record, publicComponents: [] })).rejects.toThrow('Invalid public components');
+    const [ed, ml] = record.components;
+    await expect(sfet.keys.importKey({ ...record, components: ['', ml] })).rejects.toThrow('Expected encoded bytes');
+    const noncanonical = ed + ' ';
+    await expect(sfet.keys.importKey({ ...record, components: [noncanonical, ml] })).rejects.toThrow('Noncanonical encoding');
+    expect(await sfet.signatures.verify(pair.publicKey, 'note', null)).toBe(false);
+});
+
+test('recipient rejects invalid key lengths and incompatible KEM handles', async () => {
+    const { publicKey, privateKey } = await sfet.keys.generate(suites.X25519);
+    await expect(sfet.recipient.wrap(publicKey, new Uint8Array(31))).rejects.toThrow('Expected AES-256 bytes');
+    await expect(sfet.kem.decapsulate(privateKey, new Uint8Array(1088))).rejects.toThrow('ML-KEM required');
+});
+
+test('malformed envelope lengths fail before key agreement', async () => {
+    const { publicKey, privateKey } = await sfet.keys.generate(suites.X25519);
+    const valid = await sfet.recipient.wrap(publicKey, new Uint8Array(32));
+    const fields = valid.split('.');
+    const short = Buffer.alloc(11).toString('base64url');
+    const malformed = [
+        fields.with(3, short),
+        fields.with(4, short),
+        fields.with(4, Buffer.alloc(47).toString('base64url'))
+    ];
+    const derive = jest.spyOn(crypto.subtle, 'deriveBits');
+    try {
+        await Promise.all(malformed.map(parts =>
+            expect(sfet.recipient.unwrap(privateKey, parts.join('.'))).rejects.toThrow('Cannot open recipient record')
+        ));
+        expect(derive).not.toHaveBeenCalled();
+    } finally {
+        derive.mockRestore();
+    }
+});
