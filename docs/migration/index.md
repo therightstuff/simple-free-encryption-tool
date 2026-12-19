@@ -21,10 +21,10 @@ Use a [client with the optional provider](../providers.md) in an async function.
 
 ```js
 const old = await client.rsa.generateKeys(2048); // simulate an existing reader
-const next = await client.keys.generate('xwing10');
+const next = await client.keys.generate(client.suites.XWING_10);
 const recipients = [
-    { id: 'old', keys: { rsa: old.public }, allow: 'rsa' },
-    { id: 'next', keys: { xwing10: next.publicKey }, minimum: 'xwing10' }
+    { id: 'old', keys: { [client.migration.formats.RSA]: old.public }, allow: client.migration.formats.RSA },
+    { id: 'next', keys: { [client.suites.XWING_10]: next.publicKey }, minimum: client.suites.XWING_10 }
 ];
 const report = await client.migration.plan(recipients);
 if (report.blockedCount) throw new Error('Check recipient keys and policies');
@@ -49,13 +49,13 @@ Run this step where both recovery keys are available. If the target is remote, d
 
 ```js
 const candidate = await client.migration.reEncrypt({
-    format: 'rsa', key: old.private, record: first.record
+    format: client.migration.formats.RSA, key: old.private, record: first.record
 }, next);
 const recovered = await client.recipient.decrypt(next.privateKey, candidate.record);
 if (!candidate.verified || recovered !== a) throw new Error('Keep original');
 ```
 
-The source always needs a `record`. Pick the exact original format.
+The source always needs a `record`. Pick the exact original format from `client.migration.formats`. For classic AES, use `client.migration.formats.GCM` or `client.migration.formats.CBC`.
 
 | Format | Key | Other fields |
 | --- | --- | --- |
@@ -80,12 +80,15 @@ const aesKey = await crypto.subtle.importKey('raw', bytes, 'AES-GCM', false, ['e
 const sealedSample = await client.aes.seal(aesKey, 'Sample');
 const wrappedSecret = await client.rsa.encrypt(old.public, btoa(String.fromCharCode(...bytes)));
 const replacement = await client.migration.rewrap({
-    format: 'rsa', key: old.private, record: wrappedSecret, encoding: 'base64'
+    format: client.migration.formats.RSA,
+    key: old.private,
+    record: wrappedSecret,
+    encoding: client.migration.encodings.BASE64
 }, next, sealedSample);
 if (!replacement.verified) throw new Error('Keep original wrapper');
 ```
 
-Use `base64` for canonical padded Base64 of 32 key bytes or `utf8` for literal text encoding to exactly 32 bytes. To move an existing hybrid wrapper use `{ format: 'recipient', key: privateHandle, record }`. To wrap an extractable AES key use `{ format: 'sealed', key: aesKey }`. A nonextractable key can still decrypt data for re-encryption if its usage permits. Recover the new key bytes with `client.recipient.unwrap(next.privateKey, replacement.record)` and import them into Web Crypto as a nonextractable AES-GCM decryption key.
+Use `client.migration.encodings.BASE64` (`base64`) for canonical padded Base64 of 32 key bytes or `client.migration.encodings.UTF8` (`utf8`) for literal text encoding to exactly 32 bytes. To move an existing hybrid wrapper use `{ format: client.migration.formats.RECIPIENT, key: privateHandle, record }`. To wrap an extractable AES key use `{ format: client.migration.formats.SEALED, key: aesKey }`. A nonextractable key can still decrypt data for re-encryption if its usage permits. Recover the new key bytes with `client.recipient.unwrap(next.privateKey, replacement.record)` and import them into Web Crypto as a nonextractable AES-GCM decryption key.
 
 Rewrapping cannot protect earlier copies of the key. After suspected exposure, generate a new AES key and re-encrypt the data. Migration cannot make already intercepted ciphertext disappear.
 

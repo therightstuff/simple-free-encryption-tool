@@ -1,6 +1,7 @@
-const { signing } = require('./web-provider');
+const { suites, signing, dualComponents } = require('./suites');
+const { visibility: keyVisibility, purpose: keyPurpose } = require('./key-roles');
 const { encode, decode } = require('./bytes');
-const sizes = { mlkem768: [1184, 64], mldsa65: [1952, 32], xwing10: [1216, 32] };
+const sizes = { [suites.ML_KEM_768]: [1184, 64], [suites.ML_DSA_65]: [1952, 32], [suites.XWING_10]: [1216, 32] };
 
 async function validate(suite, api, bytes, secret) {
     const size = sizes[suite]?.[Number(secret)];
@@ -8,14 +9,14 @@ async function validate(suite, api, bytes, secret) {
     await api.validate?.(bytes, secret);
     // A valid length alone does not establish a usable KEM public key.
     // Delegate coefficient and point checks to the same provider as delivery.
-    if (!secret && (suite === 'mlkem768' || suite === 'xwing10')) await api.encapsulate(bytes);
-    if (!secret && suite === 'x25519') await api.derive((await api.generate()).privateKey, bytes);
+    if (!secret && (suite === suites.ML_KEM_768 || suite === suites.XWING_10)) await api.encapsulate(bytes);
+    if (!secret && suite === suites.X25519) await api.derive((await api.generate()).privateKey, bytes);
 }
 
 module.exports = function keyStore(resolve) {
     const data = new WeakMap();
     function save(suite, visibility, parts, extractable, publicParts) {
-        const purpose = signing.has(suite) ? 'signature' : 'recipient';
+        const purpose = signing.has(suite) ? keyPurpose.SIGNATURE : keyPurpose.RECIPIENT;
         const handle = Object.freeze({ suite, visibility, purpose });
         data.set(handle, { parts, extractable, publicParts });
         return handle;
@@ -30,10 +31,10 @@ module.exports = function keyStore(resolve) {
         const pairs = await Promise.all(providers.map((p) => p.api.generate()));
         const pubs = pairs.map((p) => p.publicKey);
         return {
-            publicKey: save(suite, 'public', pubs, true),
+            publicKey: save(suite, keyVisibility.PUBLIC, pubs, true),
             privateKey: save(
                 suite,
-                'private',
+                keyVisibility.PRIVATE,
                 pairs.map((p) => p.privateKey),
                 extractable === true,
                 pubs
@@ -46,18 +47,19 @@ module.exports = function keyStore(resolve) {
         const { suite, purpose, visibility } = key;
         const record = { version: 1, suite, purpose, visibility, components: state.parts.map(encode) };
         // Dual signatures bind both public keys. Retain them with the private pair.
-        if (suite === 'dual1' && visibility === 'private') record.publicComponents = state.publicParts.map(encode);
+        if (suite === suites.DUAL_1 && visibility === keyVisibility.PRIVATE)
+            record.publicComponents = state.publicParts.map(encode);
         return record;
     }
     async function importKey(
         { version, suite, purpose, visibility, components, publicComponents },
         { extractable = false } = {}
     ) {
-        const secret = visibility === 'private';
-        const expected = signing.has(suite) ? 'signature' : 'recipient';
-        if (version !== 1 || (!secret && visibility !== 'public') || purpose !== expected)
+        const secret = visibility === keyVisibility.PRIVATE;
+        const expected = signing.has(suite) ? keyPurpose.SIGNATURE : keyPurpose.RECIPIENT;
+        if (version !== 1 || (!secret && visibility !== keyVisibility.PUBLIC) || purpose !== expected)
             throw new Error('Invalid key metadata');
-        const count = suite === 'dual1' ? 2 : 1;
+        const count = suite === suites.DUAL_1 ? 2 : 1;
         if (!Array.isArray(components) || components.length !== count) throw new Error('Invalid components');
         const parts = Array.from(components, decode);
         const paired = count === 2 && secret;
@@ -67,7 +69,7 @@ module.exports = function keyStore(resolve) {
         const selected = await resolve(suite);
         await Promise.all(
             selected.map(async ({ api }, i) => {
-                const type = count === 1 ? suite : ['ed25519', 'mldsa65'][i];
+                const type = count === 1 ? suite : dualComponents[i];
                 await validate(type, api, parts[i], secret);
                 if (pubs) {
                     await validate(type, api, pubs[i], false);

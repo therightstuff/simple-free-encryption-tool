@@ -1,6 +1,21 @@
+const { algorithms, keyFormats } = require('./native-crypto');
+const { suites } = require('./suites');
+const operations = require('./operations');
+const { visibility: keyVisibility } = require('./key-roles');
+const formats = Object.freeze({ RSA: 'rsa', SEALED: 'sealed', RECIPIENT: 'recipient', CBC: 'cbc', GCM: 'gcm' });
+const encodings = Object.freeze({ UTF8: 'utf8', BASE64: 'base64' });
+const exposures = Object.freeze({
+    NONE: 'none',
+    CLASSICAL: 'classical',
+    POST_QUANTUM: 'post-quantum',
+    HYBRID: 'hybrid'
+});
 const encoder = new TextEncoder();
-const formats = ['xwing10', 'mlkem768', 'x25519', 'p256', 'p384', 'rsa'];
-const classical = new Set(formats.slice(2));
+const recipientSuites = [suites.XWING_10, suites.ML_KEM_768, suites.X25519, suites.P256, suites.P384];
+const supportedFormats = new Set([...recipientSuites, formats.RSA]);
+const publicKeyStart = '-----BEGIN PUBLIC KEY-----';
+const publicKeyEnd = '-----END PUBLIC KEY-----';
+const classical = new Set([suites.X25519, suites.P256, suites.P384, formats.RSA]);
 
 function snapshot(recipients) {
     const seen = new Set();
@@ -12,15 +27,15 @@ function snapshot(recipients) {
 }
 
 async function acceptsRsa(pem) {
-    if (typeof pem !== 'string' || !pem.startsWith('-----BEGIN PUBLIC KEY-----')) return false;
+    if (typeof pem !== 'string' || !pem.startsWith(publicKeyStart)) return false;
     try {
-        const body = pem.replace('-----BEGIN PUBLIC KEY-----', '').replace('-----END PUBLIC KEY-----', '');
+        const body = pem.replace(publicKeyStart, '').replace(publicKeyEnd, '');
         await crypto.subtle.importKey(
-            'spki',
+            keyFormats.SPKI,
             Uint8Array.from(atob(body), (c) => c.codePointAt(0)),
-            { name: 'RSA-OAEP', hash: 'SHA-256' },
+            { name: algorithms.RSA_OAEP, hash: algorithms.SHA_256 },
             false,
-            ['encrypt']
+            [operations.ENCRYPT]
         );
         return true;
     } catch {
@@ -29,38 +44,41 @@ async function acceptsRsa(pem) {
 }
 
 async function routeFor(client, supported, { id, keys, minimum, allow }) {
-    const eligible = formats.slice(0, -1).filter((format) => {
+    const eligible = recipientSuites.filter((format) => {
         const key = keys[format];
         return (
-            supported.has(format) && client.keys.isKey(key) && key.suite === format && key.visibility === 'public'
+            supported.has(format) &&
+            client.keys.isKey(key) &&
+            key.suite === format &&
+            key.visibility === keyVisibility.PUBLIC
         );
     });
-    if (await acceptsRsa(keys.rsa)) eligible.push('rsa');
+    if (await acceptsRsa(keys[formats.RSA])) eligible.push(formats.RSA);
     const blocked = (reason) => ({ id, eligible, format: null, ready: false, reason });
-    if (minimum !== undefined && !formats.includes(minimum)) return blocked('Unknown minimum');
+    if (minimum !== undefined && !supportedFormats.has(minimum)) return blocked('Unknown minimum');
     // A configured hybrid route must never silently fall back on provider or key failure.
-    if (Object.hasOwn(keys, 'xwing10') && !eligible.includes('xwing10'))
+    if (Object.hasOwn(keys, suites.XWING_10) && !eligible.includes(suites.XWING_10))
         return blocked('Hybrid route unavailable');
-    const format = eligible.includes('xwing10') ? 'xwing10' : allow;
+    const format = eligible.includes(suites.XWING_10) ? suites.XWING_10 : allow;
     if (!eligible.includes(format)) return blocked('Missing trusted key, permission or provider');
-    if (minimum && minimum !== format && format !== 'xwing10') return blocked('Pinned format unavailable');
+    if (minimum && minimum !== format && format !== suites.XWING_10) return blocked('Pinned format unavailable');
     return { id, eligible, format, ready: true, reason: 'Trusted route available' };
 }
 
 function summarize(routes) {
     const legacyCount = routes.filter((r) => classical.has(r.format)).length;
     const blockedCount = routes.filter((r) => !r.ready).length;
-    let exposure = 'none';
-    if (legacyCount) exposure = 'classical';
-    else if (routes.some((r) => r.format === 'mlkem768')) exposure = 'post-quantum';
-    else if (routes.some((r) => r.ready)) exposure = 'hybrid';
+    let exposure = exposures.NONE;
+    if (legacyCount) exposure = exposures.CLASSICAL;
+    else if (routes.some((r) => r.format === suites.ML_KEM_768)) exposure = exposures.POST_QUANTUM;
+    else if (routes.some((r) => r.ready)) exposure = exposures.HYBRID;
     return { routes, legacyCount, blockedCount, exposure };
 }
 
 async function readClassic(client, { format, key, record, parameter }) {
     const mode = client.aes[format];
     mode.validateKey(key);
-    const cbc = format === 'cbc';
+    const cbc = format === formats.CBC;
     const iv = parameter ?? (cbc ? mode.NULL_IV : undefined);
     if (cbc) mode.validateIv(iv);
     else mode.validateNonce(iv);
@@ -69,7 +87,9 @@ async function readClassic(client, { format, key, record, parameter }) {
         iv.length === legacyLength
             ? encoder.encode(iv)
             : Uint8Array.from(iv.match(/../g), (part) => Number.parseInt(part, 16));
-    const aesKey = await crypto.subtle.importKey('raw', encoder.encode(key), mode.algorithm, false, ['decrypt']);
+    const aesKey = await crypto.subtle.importKey(keyFormats.RAW, encoder.encode(key), mode.algorithm, false, [
+        operations.DECRYPT
+    ]);
     const ciphertext = Uint8Array.from(atob(record), (c) => c.codePointAt(0));
     // Classic text APIs strip a leading BOM. Preserve all authenticated bytes during migration.
     const plain = await crypto.subtle.decrypt({ name: mode.algorithm, iv: bytes }, aesKey, ciphertext);
@@ -77,35 +97,37 @@ async function readClassic(client, { format, key, record, parameter }) {
 }
 
 async function read(client, { format, key, record, parameter, trustedDigest }) {
-    if (format === 'recipient') return client.recipient.decrypt(key, record);
-    if (format === 'sealed') return client.aes.open(key, record);
-    if (format === 'rsa') return client.rsa.decryptExact(key, record);
-    if (format === 'gcm') return readClassic(client, { format, key, record, parameter });
-    if (format !== 'cbc') throw new Error('Unknown source format');
+    if (format === formats.RECIPIENT) return client.recipient.decrypt(key, record);
+    if (format === formats.SEALED) return client.aes.open(key, record);
+    if (format === formats.RSA) return client.rsa.decryptExact(key, record);
+    if (format === formats.GCM) return readClassic(client, { format, key, record, parameter });
+    if (format !== formats.CBC) throw new Error('Unknown source format');
     if (!/^[0-9a-f]{64}$/.test(trustedDigest)) throw new Error('Trusted plaintext digest required');
     const text = await readClassic(client, { format, key, record, parameter });
-    const hash = new Uint8Array(await crypto.subtle.digest('SHA-256', encoder.encode(text)));
+    const hash = new Uint8Array(await crypto.subtle.digest(algorithms.SHA_256, encoder.encode(text)));
     const digest = Array.from(hash, (b) => b.toString(16).padStart(2, '0')).join('');
     if (digest !== trustedDigest) throw new Error('Integrity check failed');
     return text;
 }
 
 async function recover(client, { format, key, record, encoding }) {
-    if (format === 'recipient') return client.recipient.unwrap(key, record);
-    if (format === 'sealed') {
-        if (key?.algorithm?.name !== 'AES-GCM') throw new Error('AES-GCM key required');
-        return new Uint8Array(await crypto.subtle.exportKey('raw', key));
+    if (format === formats.RECIPIENT) return client.recipient.unwrap(key, record);
+    if (format === formats.SEALED) {
+        if (key?.algorithm?.name !== algorithms.AES_GCM) throw new Error('AES-GCM key required');
+        return new Uint8Array(await crypto.subtle.exportKey(keyFormats.RAW, key));
     }
-    if (format !== 'rsa') throw new Error('Unknown key format');
+    if (format !== formats.RSA) throw new Error('Unknown key format');
     const text = await client.rsa.decryptExact(key, record);
-    if (encoding === 'utf8') return encoder.encode(text);
-    if (encoding !== 'base64' || btoa(atob(text)) !== text) throw new Error('Key encoding mismatch');
+    if (encoding === encodings.UTF8) return encoder.encode(text);
+    if (encoding !== encodings.BASE64 || btoa(atob(text)) !== text) throw new Error('Key encoding mismatch');
     return Uint8Array.from(atob(text), (c) => c.codePointAt(0));
 }
 
 async function checkSample(client, bytes, sample) {
     if (bytes.length !== 32) throw new Error('Expected 256-bit key');
-    const key = await crypto.subtle.importKey('raw', bytes, 'AES-GCM', false, ['decrypt']);
+    const key = await crypto.subtle.importKey(keyFormats.RAW, bytes, algorithms.AES_GCM, false, [
+        operations.DECRYPT
+    ]);
     await client.aes.open(key, sample);
 }
 
@@ -114,7 +136,7 @@ module.exports = function migration(client) {
         const entries = snapshot(recipients);
         const capabilities = await client.capabilities();
         const supported = new Set(
-            capabilities.filter((c) => c.available && c.operation === 'encrypt').map((c) => c.suite)
+            capabilities.filter((c) => c.available && c.operation === operations.ENCRYPT).map((c) => c.suite)
         );
         return summarize(await Promise.all(entries.map((entry) => routeFor(client, supported, entry))));
     }
@@ -127,7 +149,7 @@ module.exports = function migration(client) {
         const deliveries = await Promise.all(
             report.routes.map(async ({ id, format }, i) => {
                 const key = entries[i].keys[format];
-                if (format === 'rsa') {
+                if (format === formats.RSA) {
                     if (text.startsWith('\uFEFF'))
                         throw new Error('Legacy RSA readers strip the initial byte order mark');
                     const limit = Math.ceil(client.rsa.inspectKey(key).bits / 8) - 66;
@@ -141,7 +163,7 @@ module.exports = function migration(client) {
     }
 
     async function verifyDelivery({ record, format }, privateKey, expected) {
-        if (format === 'rsa') return (await client.rsa.decrypt(privateKey, record)) === expected;
+        if (format === formats.RSA) return (await client.rsa.decrypt(privateKey, record)) === expected;
         if (privateKey?.suite !== format) throw new Error('Unexpected delivery format');
         return (await client.recipient.decrypt(privateKey, record)) === expected;
     }
@@ -166,5 +188,5 @@ module.exports = function migration(client) {
         await checkSample(client, await client.recipient.unwrap(privateKey, record), sample);
         return { record, verified: true };
     }
-    return { plan, deliver, verifyDelivery, reEncrypt, rewrap };
+    return { formats, encodings, plan, deliver, verifyDelivery, reEncrypt, rewrap };
 };

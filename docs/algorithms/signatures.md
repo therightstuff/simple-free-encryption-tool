@@ -5,7 +5,7 @@ A signature binds bytes to a signing key. The verifier needs the exact original 
 Try a dual signature inside the [quick start](../quick-start.md) function. This needs Ed25519 and ML-DSA-65 support.
 
 ```js
-const signer = await client.keys.generate('dual1');
+const signer = await client.keys.generate(client.suites.DUAL_1);
 const signature = await client.signatures.sign(signer.privateKey, 'Approved');
 console.log(await client.signatures.verify(signer.publicKey, 'Approved', signature));
 console.log(await client.signatures.verify(signer.publicKey, 'approved', signature));

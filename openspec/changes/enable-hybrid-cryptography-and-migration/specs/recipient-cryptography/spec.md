@@ -55,3 +55,22 @@ The client SHALL sign and verify with Ed25519, ECDSA P-256/P-384, ML-DSA-65 and 
 
 - **WHEN** a valid standalone signature and matching trusted public key cross runtimes
 - **THEN** the original message verifies and edited text fails
+
+### Requirement: Stable suite identifiers
+
+The Node package, browser global and clients created from either SHALL expose the same immutable string constants under `suites` for every supported recipient, agreement and signature suite. `suites.XWING_10` SHALL equal the exact string `xwing10`. Provider registration, capability reports, key handling, recipient envelopes and migration SHALL use one shared definition per identifier.
+
+#### Scenario: Use a named suite across runtimes
+
+- **WHEN** a client with X-Wing support generates a key using `suites.XWING_10` and sends a message to the other runtime
+- **THEN** the capability report, key record and envelope use the original draft 10 identifier and the other runtime can open the message
+
+#### Scenario: Existing callers and records
+
+- **WHEN** a caller supplies the previously supported string directly or imports an existing record
+- **THEN** the same suite is selected without rewriting saved values, including migration minimums
+
+#### Scenario: Attempted reassignment or unavailable provider
+
+- **WHEN** a caller attempts to change the X-Wing constant or the provider is absent
+- **THEN** the identifier stays unchanged and a missing provider still blocks hybrid delivery without a classical retry

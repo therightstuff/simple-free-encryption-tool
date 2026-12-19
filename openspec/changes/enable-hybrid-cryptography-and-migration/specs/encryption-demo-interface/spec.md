@@ -22,3 +22,8 @@ The demo SHALL support keyboard-accessible mixed-recipient planning and verified
 
 - **WHEN** a visitor migrates a sample with an older recipient
 - **THEN** the demo shows original recovery, verified replacement, remaining exposure and reset controls
+
+#### Scenario: Match the selected suite to its provider
+
+- **WHEN** a visitor selects a suite or starts the migration exercise
+- **THEN** the demo SHALL derive suite values and availability checks from the public constants and preserve the existing labels and missing-provider feedback

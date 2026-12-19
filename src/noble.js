@@ -1,3 +1,5 @@
+const providerNames = require('./provider-names');
+const { suites } = require('./suites');
 // Optional peer. Keep all imports out of the default browser and Node graphs.
 module.exports = async function noble() {
     const [hybrid, kem, dsa] = await Promise.all([
@@ -27,11 +29,11 @@ module.exports = async function noble() {
         };
     }
     return {
-        name: 'Noble',
+        name: providerNames.NOBLE,
         suites: {
-            xwing10: adapter(hybrid.ml_kem768_x25519),
-            mlkem768: adapter(kem.ml_kem768),
-            mldsa65: adapter(dsa.ml_dsa65)
+            [suites.XWING_10]: adapter(hybrid.ml_kem768_x25519),
+            [suites.ML_KEM_768]: adapter(kem.ml_kem768),
+            [suites.ML_DSA_65]: adapter(dsa.ml_dsa65)
         }
     };
 };

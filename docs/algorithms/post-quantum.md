@@ -10,7 +10,7 @@ private key + encapsulation → decapsulate → shared secret
 Try this inside the [quick start](../quick-start.md) function. The comparison below is a local demonstration with disposable data.
 
 ```js
-const pair = await client.keys.generate('mlkem768');
+const pair = await client.keys.generate(client.suites.ML_KEM_768);
 const { ciphertext, sharedKey } = await client.kem.encapsulate(pair.publicKey);
 const recovered = await client.kem.decapsulate(pair.privateKey, ciphertext);
 console.log(ciphertext.length, sharedKey.length);

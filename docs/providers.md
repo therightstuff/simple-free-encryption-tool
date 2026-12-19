@@ -6,6 +6,15 @@ A provider is local code that implements a cryptographic algorithm. A client che
 
 Installing `simple-free-encryption-tool` alone gives you the default client. In an async function, run `console.table(await sfet.capabilities())` after loading the package as `sfet`. In the browser use `window.sfet`. Look for the desired suite and operation, its availability, provider name and experimental flag.
 
+Both `sfet.suites` and `client.suites` expose the same frozen set of identifiers. For example, `sfet.suites.XWING_10` has the wire value `xwing10`. Its presence identifies the format. Check availability separately.
+
+| Purpose | Properties on `client.suites` |
+| --- | --- |
+| Agreement and recipient encryption | `X25519`, `P256`, `P384` |
+| Post-quantum and hybrid recipient encryption | `ML_KEM_768`, `XWING_10` |
+| Classical signatures | `ED25519`, `ECDSA_256`, `ECDSA_384` |
+| Post-quantum and dual signatures | `ML_DSA_65`, `DUAL_1` |
+
 The client probes the new suites with disposable keys and caches the results. It prefers Web Crypto, then the Node-specific adapter where available, then registered plugins in order. A dual signature can involve two providers. Existing RSA operations retain their original implementations. [Node Web Crypto](https://nodejs.org/download/release/v24.7.0/docs/api/webcrypto.html) includes experimental ML-KEM and ML-DSA from Node 24.7. Browser support varies by operation and runtime.
 
 ## Add the optional provider
@@ -22,7 +31,7 @@ After installation, create a separate client inside an async function.
 const sfet = require('simple-free-encryption-tool');
 const noble = require('simple-free-encryption-tool/src/noble');
 const client = sfet.createClient({ providers: [await noble()] });
-console.table((await client.capabilities()).filter(row => row.suite === 'xwing10'));
+console.table((await client.capabilities()).filter(row => row.suite === client.suites.XWING_10));
 ```
 
 Look for available encryption and decryption rows with provider `Noble`. The selected release requires Node 20.19 or newer. In browsers load the local `js/windowSfet.js` followed by `js/noble.js`, then call `window.sfet.createClient({ providers: [await window.sfetNoble()] })`. See the [complete examples](quick-start.md).
@@ -34,7 +43,7 @@ If a suite is unavailable, check the script paths, peer version, secure browser 
 Public key records are exportable. Keep handles with their creating client. To transfer a key, export its record and import it into the receiving client. For a private backup, explicitly enable export when generating the key. Only do this where protected storage is available.
 
 ```js
-const pair = await client.keys.generate('xwing10', { extractable: true });
+const pair = await client.keys.generate(client.suites.XWING_10, { extractable: true });
 const shareable = client.keys.exportKey(pair.publicKey);
 const backup = client.keys.exportKey(pair.privateKey);
 const recipient = await client.keys.importKey(shareable);

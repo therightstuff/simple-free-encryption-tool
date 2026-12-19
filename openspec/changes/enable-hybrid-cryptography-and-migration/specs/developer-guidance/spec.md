@@ -1,8 +1,15 @@
+# Developer guidance changes
+
 ## ADDED Requirements
 
 ### Requirement: Linked learning path
 
-The README and demo SHALL link directly to the same public GitHub Markdown quick start, brief introduction, algorithm guides and migration material. Preserve current badges, examples, preview and existing guide anchors.
+The README and demo SHALL list guides vertically with a short description of each destination. Markdown links within the current project SHALL be relative. The standalone demo SHALL link to GitHub. Preserve badges and the hosted preview.
+
+#### Scenario: Choosing a learning path
+
+- **WHEN** a visitor opens the README
+- **THEN** the overview names supported encryption families, Cryptography 101 incorporates the introduction and explains the available methods, and the quick start contains the runnable examples
 
 #### Scenario: First use
 
@@ -22,3 +29,24 @@ The guides SHALL document provider installation, warning bands, strength compari
 
 - **WHEN** an operator follows the migration example
 - **THEN** they can preserve an old reader, verify a new record and roll back writers while retaining upgraded readers
+
+#### Scenario: Copy a suite selection from a guide
+
+- **WHEN** a reader uses a runnable suite example in Node or the browser
+- **THEN** the example SHALL select suites through the exported constants, including computed recipient map keys, while format descriptions retain the exact serialized strings
+
+## MODIFIED Requirements
+
+### Requirement: Release-matched onboarding
+
+The npm README SHALL explain local Node and browser use, preserve existing badges and images unless removal is explicitly authorized, link the GitHub HTML preview and direct readers to release-matched examples in the quick start.
+
+#### Scenario: New developer
+
+- **WHEN** a reader follows the Node or browser example in the quick start
+- **THEN** they can generate a key, seal text and open it with the same key without installing an optional provider
+
+#### Scenario: Learning the concepts
+
+- **WHEN** a reader consults Cryptography 101
+- **THEN** they find shared keys, nonce uniqueness, authentication, RSA shared-secret transport, curves, post-quantum and hybrid encryption, signature verification, checksums and migration risks explained in everyday language

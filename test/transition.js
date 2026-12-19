@@ -1,12 +1,15 @@
+const client = require('../index');
+const { suites } = client;
+const { formats, encodings } = client.migration;
 const { createPublicKey, createHash } = require('node:crypto');
 const { createRsa } = require('../src/security.rsa');
 const aes = require('../src/security.aes');
 const fixture = require('./fixtures/5.0.1.json');
 
 const { keys, key, text, sealed, wrapped } = fixture;
-const legacy = { id: 'old', keys: { rsa: keys.public }, allow: 'rsa' };
-const source = { format: 'rsa', record: fixture.rsa, key: keys.private };
-const wrappedSource = { ...source, record: wrapped, encoding: 'utf8' };
+const legacy = { id: 'old', keys: { [formats.RSA]: keys.public }, allow: formats.RSA };
+const source = { format: formats.RSA, record: fixture.rsa, key: keys.private };
+const wrappedSource = { ...source, record: wrapped, encoding: encodings.UTF8 };
 const digest = createHash('sha256').update(text).digest('hex');
 
 let warn;
@@ -58,7 +61,7 @@ describe('authenticated migration into sealed AES', () => {
         const sealedKey = await aes.generateKey();
         const updated = await migration.reEncrypt({ ...source, record }, { sealedKey });
         expect(await aes.open(sealedKey, updated.record)).toBe(bom);
-        const cbc = { format: 'cbc', key, record: fixture.fixed, trustedDigest: digest };
+        const cbc = { format: formats.CBC, key, record: fixture.fixed, trustedDigest: digest };
         const result = await migration.reEncrypt(cbc, { sealedKey });
         expect(await aes.open(sealedKey, result.record)).toBe(text);
         expect(await aes.cbc.decrypt(key, fixture.fixed)).toBe(text);
@@ -72,13 +75,12 @@ describe('authenticated migration into sealed AES', () => {
 });
 
 describe('verified transition', () => {
-    let client, migration, pair, modern, sealedKey;
+    let migration, pair, modern, sealedKey;
 
     beforeAll(async () => {
-        client = require('../index');
         migration = client.migration;
-        pair = await client.keys.generate('x25519');
-        modern = { id: 'new', keys: { x25519: pair.publicKey }, allow: 'x25519' };
+        pair = await client.keys.generate(suites.X25519);
+        modern = { id: 'new', keys: { [suites.X25519]: pair.publicKey }, allow: suites.X25519 };
         sealedKey = await crypto.subtle.importKey('raw', new TextEncoder().encode(key), 'AES-GCM', false, ['decrypt']);
     });
 
@@ -90,40 +92,40 @@ describe('verified transition', () => {
         expect(await client.rsa.decrypt(keys.private, b.record)).toBe(text);
         expect(await migration.verifyDelivery(a, pair.privateKey, text)).toBe(true);
         expect(await migration.verifyDelivery(b, keys.private, 'other')).toBe(false);
-        await expect(migration.verifyDelivery({ ...a, format: 'xwing10' }, pair.privateKey, text)).rejects.toThrow('Unexpected');
+        await expect(migration.verifyDelivery({ ...a, format: suites.XWING_10 }, pair.privateKey, text)).rejects.toThrow('Unexpected');
     });
 
     test('untrusted, ambiguous or pinned routes fail closed', async () => {
         await expect(migration.plan([legacy, legacy])).rejects.toThrow('Unique');
-        const pinned = { ...legacy, minimum: 'xwing10' };
+        const pinned = { ...legacy, minimum: suites.XWING_10 };
         expect((await migration.plan([pinned])).blockedCount).toBe(1);
         await expect(migration.deliver([pinned], text)).rejects.toThrow('Blocked');
         await expect(migration.deliver([{ ...legacy, allow: undefined }], text)).rejects.toThrow('Blocked');
-        await expect(migration.deliver([{ ...legacy, keys: { ...legacy.keys, xwing10: pair.publicKey } }], text)).rejects.toThrow('Blocked');
+        await expect(migration.deliver([{ ...legacy, keys: { ...legacy.keys, [suites.XWING_10]: pair.publicKey } }], text)).rejects.toThrow('Blocked');
         await expect(migration.deliver([legacy], '🌿'.repeat(48))).rejects.toThrow('byte limit');
         await expect(migration.deliver([legacy], '\uFEFFtest')).rejects.toThrow('byte order mark');
     });
 
     test('5.0.1 reads persist after migration', async () => {
-        const sources = [source, { format: 'sealed', record: sealed, key: sealedKey },
-            { format: 'cbc', key, record: fixture.fixed, trustedDigest: digest },
-            { format: 'cbc', key, record: fixture.cbc, parameter: fixture.iv, trustedDigest: digest },
-            { format: 'gcm', key, record: fixture.gcm, parameter: fixture.nonce }];
+        const sources = [source, { format: formats.SEALED, record: sealed, key: sealedKey },
+            { format: formats.CBC, key, record: fixture.fixed, trustedDigest: digest },
+            { format: formats.CBC, key, record: fixture.cbc, parameter: fixture.iv, trustedDigest: digest },
+            { format: formats.GCM, key, record: fixture.gcm, parameter: fixture.nonce }];
         const records = await Promise.all(sources.map(item => migration.reEncrypt(Object.freeze(item), pair)));
         expect(await Promise.all(records.map(item => client.recipient.decrypt(pair.privateKey, item.record))))
             .toEqual(sources.map(() => text));
         expect(await aes.open(sealedKey, sealed)).toBe(text);
         const target = await aes.generateKey();
-        const result = await migration.reEncrypt({ format: 'recipient', key: pair.privateKey, record: records[0].record }, { sealedKey: target });
+        const result = await migration.reEncrypt({ format: formats.RECIPIENT, key: pair.privateKey, record: records[0].record }, { sealedKey: target });
         expect(result.verified).toBe(true);
         expect(await aes.open(target, result.record)).toBe(text);
     });
 
     test('failed integrity or recovery checks never issue verified candidates', async () => {
-        const cbc = { format: 'cbc', key, record: fixture.fixed };
+        const cbc = { format: formats.CBC, key, record: fixture.fixed };
         await expect(migration.reEncrypt(cbc, pair)).rejects.toThrow('digest');
         await expect(migration.reEncrypt({ ...cbc, trustedDigest: '0'.repeat(64) }, pair)).rejects.toThrow('Integrity');
-        const wrong = await client.keys.generate('x25519');
+        const wrong = await client.keys.generate(suites.X25519);
         await expect(migration.reEncrypt(source, { ...pair, privateKey: wrong.privateKey })).rejects.toThrow();
     });
 
@@ -131,8 +133,8 @@ describe('verified transition', () => {
         const out = await migration.rewrap(wrappedSource, pair, sealed);
         expect(out.verified).toBe(true);
         expect(Array.from(await client.recipient.unwrap(pair.privateKey, out.record))).toEqual(Array.from(new TextEncoder().encode(key)));
-        await expect(migration.rewrap({ ...wrappedSource, encoding: 'base64' }, pair, sealed)).rejects.toThrow();
-        await expect(migration.rewrap({ format: 'sealed', key: sealedKey }, pair, sealed)).rejects.toThrow();
+        await expect(migration.rewrap({ ...wrappedSource, encoding: encodings.BASE64 }, pair, sealed)).rejects.toThrow();
+        await expect(migration.rewrap({ format: formats.SEALED, key: sealedKey }, pair, sealed)).rejects.toThrow();
         await expect(migration.rewrap(wrappedSource, pair, sealed.slice(0, -4))).rejects.toThrow();
     });
 });

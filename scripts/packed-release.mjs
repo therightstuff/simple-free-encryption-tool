@@ -6,20 +6,29 @@ import { dirname, join, resolve } from 'node:path';
 
 const read = (file) => readFileSync(file, 'utf8');
 const github = 'https://github.com/therightstuff/simple-free-encryption-tool/blob/master/';
-const guides = ['quick-start', 'introduction', 'providers', 'migration/index', 'algorithms/index'];
+const readme = 'README.md';
+const quickStart = 'docs/quick-start.md';
+const guides = [quickStart, '#cryptography-101', 'docs/providers.md', 'docs/migration/index.md',
+    'docs/algorithms/index.md', 'docs/usage.md', 'docs/keys-and-messages.md'];
 const docs = readdirSync('docs', { recursive: true })
     .filter((path) => path.endsWith('.md'))
     .map((path) => join('docs', path));
-for (const guide of guides) assert.ok(read('README.md').includes(github + 'docs/' + guide + '.md'));
-for (const source of ['README.md', ...docs]) {
+const overview = read(readme);
+const entries = overview.split('\n').filter(line => line.startsWith('- ['));
+for (const guide of guides) {
+    const entry = entries.find(line => line.includes('](' + guide + ')'));
+    assert.ok(entry?.split(' — ')[1]?.trim(), 'Expected a described guide for ' + guide);
+}
+assert.doesNotMatch(overview, /^```/m, 'Keep runnable examples in the quick start');
+for (const source of [readme, ...docs]) {
     for (const [, url] of read(source).matchAll(/\]\(([^)]+)\)/g)) {
         const [path, anchor] = url.split('#');
-        if (path.includes('://') && !path.startsWith(github)) continue;
+        assert.ok(!path.startsWith(github), source + ' must use a relative project link for ' + url);
+        if (path.includes('://')) continue;
         const target = path ? resolve(dirname(source), path) : source;
-        const destination = path.startsWith(github) ? path.slice(github.length) : target;
-        assert.ok(existsSync(destination), source + ' links to ' + target);
+        assert.ok(existsSync(target), source + ' links to ' + target);
         if (anchor) {
-            const headings = Array.from(read(destination).matchAll(/^#+ (.+)$/gm), (m) =>
+            const headings = Array.from(read(target).matchAll(/^#+ (.+)$/gm), (m) =>
                 m[1]
                     .toLowerCase()
                     .replaceAll(/[^a-z0-9 -]/g, '')
@@ -51,9 +60,9 @@ try {
     const install = ['install', '--ignore-scripts', '--prefer-offline', '--no-audit', '--no-fund'];
     run(process.execPath, [process.env.npm_execpath, ...install, './' + archive]);
     assert.ok(!existsSync(join(directory, 'node_modules/@noble/post-quantum')));
-    assert.match(example(snippets('README.md')[0]), /Meet at noon/);
+    const [basic, quick] = snippets(quickStart);
+    assert.match(example(basic), /Meet at noon/);
     run(process.execPath, [process.env.npm_execpath, ...install, '@noble/post-quantum@0.8.0']);
-    const [quick] = snippets('docs/quick-start.md');
     assert.match(example(quick), /Meet at noon\s+Bring a map/);
     const prefix = quick.slice(0, quick.indexOf('    const key ='));
     const blocks = docs.filter((path) => path.startsWith('docs/algorithms/')).flatMap(snippets);

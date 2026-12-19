@@ -5,7 +5,7 @@ People using 5.0.1 need to exchange messages with older clients while they adopt
 ## What Changes
 
 - Target 5.1.0 as an additive minor release. Keep existing calls, key formats, ciphertexts and signatures usable. Warn on RSA below 3072 bits and advise upgrading 3072 to 4096 or hybrid encryption. Defer blocking.
-- Make classical, post-quantum and combined operations lasting peers in the Node and browser APIs. Recommend hybrid encryption for new public-key recipients.
+- Make classical, post-quantum and combined operations lasting peers in the Node and browser APIs. Recommend hybrid encryption for new public-key recipients. Expose shared immutable suite constants while preserving every serialized identifier and existing string input.
 - Add local inspection, delivery planning, verified record migration and key rewrapping with explicit legacy support.
 - Teach through GitHub Markdown, runnable examples and a local interactive demo. Explain both independent and combined algorithms.
 

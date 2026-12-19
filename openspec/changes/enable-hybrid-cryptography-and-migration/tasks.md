@@ -10,6 +10,7 @@
 - [x] 2.3 Lock the optional Noble peer and development dependency. Package the explicit Node adapter and build the separate offline browser companion from source. Check default bundles exclude plugin code.
 - [x] 2.4 Implement purpose-bound key handles, portable records and private export controls. Test import and export across providers, length checks and invalid curves.
 - [x] 2.5 Implement curve agreement, ML-KEM and X-Wing adapter operations. Assert published curve, NIST and draft 10 vectors, including malformed inputs and all-zero agreements.
+- [x] 2.6 Define and expose immutable suite constants, including `suites.XWING_10`. Use them throughout the client, adapters, key validation, message handling and migration. Sweep related program strings in the changed surface and justify any necessary literal exceptions.
 
 ## 3. Messages and authentication
 
@@ -27,23 +28,30 @@
 ## 5. Guides and local playground
 
 - [x] 5.1 Review the entire README and existing docs/usage.md and docs/keys-and-messages.md. Preserve badges, preview, security links, examples and anchors. Add a compact navigation section and keep getting started within two short paragraphs plus snippets. Obtain approval before any substantial README restructuring.
-- [x] 5.2 Write docs/quick-start.md and docs/introduction.md covering installation, offline browser setup, first AES and hybrid messages, key backup and recovery.
+- [x] 5.2 Incorporate the introduction into README Cryptography 101. Cover installation, offline browser setup, AES and hybrid messages, key backup and recovery in docs/quick-start.md.
 - [x] 5.3 Publish Markdown guides under docs/algorithms/ covering AES, RSA, curves, PQ, hybrid, signatures and hashing. Include diagrams, worked examples, standards, wire formats and strength comparisons.
 - [x] 5.4 Write docs/providers.md and docs/migration/ guides for selection, plugin setup, warnings, mixed recipients, key rotation, historical signatures, storage sizing and rollback.
-- [x] 5.5 Add direct GitHub guide links to README and dist/index.html and contextual help beside controls. Add RSA size guidance and local inspection.
+- [x] 5.5 List guides with descriptions, using relative README links and direct GitHub links in dist/index.html. Add contextual help beside controls. Add RSA size guidance and local inspection.
 - [x] 5.6 Add accessible local agreement, recipient and signature experiments with provider, timing and byte comparisons. Preserve GCM startup and existing feedback.
 - [x] 5.7 Add disposable migration walkthrough and reset. Test narrow screens, keyboard use, unsupported operations and absence of secret persistence or transmission.
+- [x] 5.8 Use the shared suite constants in demo options, availability checks, migration examples and all runnable guides. Preserve user-facing labels and literal wire-format documentation.
 
 ## 6. Release verification
 
 - [x] 6.1 Extend scripts/browser-interop.mjs with bidirectional operations, key interchange and legacy fixtures. Force optional-provider coverage independently of native PQ availability. Preserve sequential shared browser state.
 - [x] 6.2 Verify clean packed installs with and without the optional peer, run Markdown examples by package name and against rebuilt browser scripts, and check all guide targets and anchors.
 - [x] 6.3 Record default and companion sizes, review locked dependencies and advisories, update release notes and docs/development.md for the 5.1.0 target.
-- [x] 6.4 Run npm run verify on the pinned Node version with CHROME_BIN configured. Resolve failures and rerun affected checks. Confirm CI exercises the new checks without weakening existing assertions.
+- [x] 6.4 Rebuild both bundles and run npm run verify after the constant migration on the pinned Node version with CHROME_BIN configured. Resolve failures and rerun affected checks. Confirm CI exercises the new checks without weakening existing assertions.
+- [x] 6.5 Update test inputs and browser scripts to consume the named values. Independently pin wire spellings and check immutability, existing string calls, cross-runtime records and blocked downgrade when the provider is unavailable.
 
-## Verification record
+## Verification record before the constant requirement
 
 - Local `npm run verify` passed on Node 25.9.0 and headless Brave (Chromium 158). All 135 tests in 11 suites passed. The existing pull-request workflow invokes the expanded command.
 - Checked published draft 10, ACVP and RFC vectors, packed examples with and without the optional peer, browser fallback, 5.0.1 fixtures, keyboard actions and narrow layout. Browser builds measured 282,856 bytes for windowSfet.js and 269,924 bytes for noble.js.
 - The implementation review checked distinct text and key prefixes, authenticated headers, agreement context, ordered dual public keys, mandatory dual verification, generic opening failures and explicit legacy policy. Node's HKDF context limit requires one RFC 5869 expand block via native HMAC for longer headers. The independent envelope test reproduces derivation and decryption through node:crypto.
 - The recipient and dual formats remain experimental. This review did not establish independent security assurance. The production npm audit returned zero findings. The full audit reported 18 moderate findings in the Jest development tree through glob and minimatch.
+
+## Verification after introducing suite constants
+
+- `npm run verify` passed on Node 25.9.0 and headless Brave. All 137 tests in 11 suites passed, along with lint, published vectors, packed installation checks, runnable guides and real browser interoperability. Rebuilt windowSfet.js measures 289,711 bytes and noble.js measures 271,238 bytes.
+- The public suite table and its binding resist reassignment. Tests independently pin all ten strings and the X-Wing envelope prefix, exercise pre-constant inputs and confirm a persisted hybrid minimum blocks classical fallback without the provider. The authored production spelling of `xwing10` occurs only in src/suites.js. Compatibility assertions and descriptive wire documentation intentionally retain the literal.

@@ -21,6 +21,40 @@ var sfetNoble = (() => {
       __defProp(target, name, { get: all[name], enumerable: true });
   };
 
+  // src/provider-names.js
+  var require_provider_names = __commonJS({
+    "src/provider-names.js"(exports, module) {
+      module.exports = Object.freeze({
+        WEB: "Web Crypto",
+        NODE: "node:crypto",
+        NOBLE: "Noble"
+      });
+    }
+  });
+
+  // src/suites.js
+  var require_suites = __commonJS({
+    "src/suites.js"(exports, module) {
+      var suites = Object.freeze({
+        X25519: "x25519",
+        ED25519: "ed25519",
+        P256: "p256",
+        P384: "p384",
+        ECDSA_256: "ecdsa256",
+        ECDSA_384: "ecdsa384",
+        ML_KEM_768: "mlkem768",
+        ML_DSA_65: "mldsa65",
+        DUAL_1: "dual1",
+        XWING_10: "xwing10"
+      });
+      var dualComponents = Object.freeze([suites.ED25519, suites.ML_DSA_65]);
+      var signing = /* @__PURE__ */ new Set([...dualComponents, suites.ECDSA_256, suites.ECDSA_384, suites.DUAL_1]);
+      var agreement = /* @__PURE__ */ new Set([suites.P256, suites.P384, suites.X25519]);
+      var experimental = /* @__PURE__ */ new Set([suites.ML_KEM_768, suites.ML_DSA_65, suites.DUAL_1, suites.XWING_10]);
+      module.exports = { suites, dualComponents, signing, agreement, experimental };
+    }
+  });
+
   // node_modules/@noble/hashes/utils.js
   function isBytes(a) {
     return a instanceof Uint8Array || ArrayBuffer.isView(a) && a.constructor.name === "Uint8Array" && "BYTES_PER_ELEMENT" in a && a.BYTES_PER_ELEMENT === 1;
@@ -7427,6 +7461,8 @@ var sfetNoble = (() => {
   // src/noble.js
   var require_noble = __commonJS({
     "src/noble.js"(exports, module) {
+      var providerNames = require_provider_names();
+      var { suites } = require_suites();
       module.exports = async function noble() {
         const [hybrid, kem, dsa] = await Promise.all([
           Promise.resolve().then(() => (init_hybrid(), hybrid_exports)),
@@ -7455,11 +7491,11 @@ var sfetNoble = (() => {
           };
         }
         return {
-          name: "Noble",
+          name: providerNames.NOBLE,
           suites: {
-            xwing10: adapter(hybrid.ml_kem768_x25519),
-            mlkem768: adapter(kem.ml_kem768),
-            mldsa65: adapter(dsa.ml_dsa65)
+            [suites.XWING_10]: adapter(hybrid.ml_kem768_x25519),
+            [suites.ML_KEM_768]: adapter(kem.ml_kem768),
+            [suites.ML_DSA_65]: adapter(dsa.ml_dsa65)
           }
         };
       };

@@ -32,6 +32,80 @@
   };
   var __toCommonJS = (mod) => __copyProps(__defProp({}, "__esModule", { value: true }), mod);
 
+  // src/suites.js
+  var require_suites = __commonJS({
+    "src/suites.js"(exports, module) {
+      var suites = Object.freeze({
+        X25519: "x25519",
+        ED25519: "ed25519",
+        P256: "p256",
+        P384: "p384",
+        ECDSA_256: "ecdsa256",
+        ECDSA_384: "ecdsa384",
+        ML_KEM_768: "mlkem768",
+        ML_DSA_65: "mldsa65",
+        DUAL_1: "dual1",
+        XWING_10: "xwing10"
+      });
+      var dualComponents = Object.freeze([suites.ED25519, suites.ML_DSA_65]);
+      var signing = /* @__PURE__ */ new Set([...dualComponents, suites.ECDSA_256, suites.ECDSA_384, suites.DUAL_1]);
+      var agreement = /* @__PURE__ */ new Set([suites.P256, suites.P384, suites.X25519]);
+      var experimental = /* @__PURE__ */ new Set([suites.ML_KEM_768, suites.ML_DSA_65, suites.DUAL_1, suites.XWING_10]);
+      module.exports = { suites, dualComponents, signing, agreement, experimental };
+    }
+  });
+
+  // src/native-crypto.js
+  var require_native_crypto = __commonJS({
+    "src/native-crypto.js"(exports, module) {
+      var algorithms = Object.freeze({
+        AES_GCM: "AES-GCM",
+        HMAC: "HMAC",
+        HKDF: "HKDF",
+        SHA_256: "SHA-256",
+        SHA_384: "SHA-384",
+        RSA_OAEP: "RSA-OAEP",
+        X25519: "X25519",
+        ED25519: "Ed25519",
+        ML_KEM_768: "ML-KEM-768",
+        ML_DSA_65: "ML-DSA-65",
+        ECDH: "ECDH",
+        ECDSA: "ECDSA"
+      });
+      var keyFormats = Object.freeze({
+        SPKI: "spki",
+        PKCS8: "pkcs8",
+        RAW: "raw",
+        PUBLIC: "raw-public",
+        SEED: "raw-seed",
+        DER: "der"
+      });
+      var usages = Object.freeze({
+        DERIVE_KEY: "deriveKey",
+        DERIVE_BITS: "deriveBits",
+        ENCAPSULATE_BITS: "encapsulateBits",
+        DECAPSULATE_BITS: "decapsulateBits"
+      });
+      module.exports = { algorithms, keyFormats, usages };
+    }
+  });
+
+  // src/operations.js
+  var require_operations = __commonJS({
+    "src/operations.js"(exports, module) {
+      module.exports = Object.freeze({
+        GENERATE_KEYS: "generateKeys",
+        SIGN: "sign",
+        VERIFY: "verify",
+        ENCRYPT: "encrypt",
+        DECRYPT: "decrypt",
+        DERIVE: "derive",
+        ENCAPSULATE: "encapsulate",
+        DECAPSULATE: "decapsulate"
+      });
+    }
+  });
+
   // node_modules/@noble/hashes/_u64.js
   function setU64FromNum(view, byteOffset, n, isLE) {
     const h = fromNumH(n);
@@ -6098,16 +6172,20 @@ ${PRIVATE_CLOSING}
   // src/security.rsa.js
   var require_security_rsa = __commonJS({
     "src/security.rsa.js"(exports, module) {
+      var { algorithms, keyFormats } = require_native_crypto();
+      var operations = require_operations();
       var NodeRSA2 = (init_index_browser(), __toCommonJS(index_browser_exports)).default;
-      var bands = [
-        [2048, "legacy", "RSA_LEGACY"],
-        [3072, "discouraged", "RSA_DISCOURAGED"],
-        [4096, "upgrade-advised", "RSA_UPGRADE"],
-        [Infinity, "preferred-classical", null]
-      ];
+      var legacy = Object.freeze({ below: 2048, status: "legacy", code: "RSA_LEGACY" });
+      var discouraged = Object.freeze({ below: 3072, status: "discouraged", code: "RSA_DISCOURAGED" });
+      var upgradeAdvised = Object.freeze({ below: 4096, status: "upgrade-advised", code: "RSA_UPGRADE" });
+      var preferredClassical = Object.freeze({ below: Infinity, status: "preferred-classical", code: null });
+      var bands = [legacy, discouraged, upgradeAdvised, preferredClassical];
+      var rsaPem = Object.freeze({ PRIVATE: "pkcs8-private-pem", PUBLIC: "pkcs8-public-pem" });
+      var hybridRecommendation = "X-Wing";
+      var classicalRecommendation = "RSA-4096";
       function assessment(bits) {
-        const [, status, code] = bands.find(([limit]) => bits < limit);
-        const recommendations = code ? ["RSA-4096", "X-Wing"] : ["X-Wing"];
+        const { status, code } = bands.find((band) => bits < band.below);
+        const recommendations = code ? [classicalRecommendation, hybridRecommendation] : [hybridRecommendation];
         return { bits, status, code, recommendations, quantumResistant: false };
       }
       function createRsa() {
@@ -6121,16 +6199,16 @@ ${PRIVATE_CLOSING}
         }
         async function decrypt(privateKey, message, exact) {
           const keyObj = await globalThis.crypto.subtle.importKey(
-            "pkcs8",
+            keyFormats.PKCS8,
             pemToDer(privateKey),
-            { name: "RSA-OAEP", hash: "SHA-256" },
+            { name: algorithms.RSA_OAEP, hash: algorithms.SHA_256 },
             false,
-            ["decrypt"]
+            [operations.DECRYPT]
           );
-          advise("decrypt", keyObj.algorithm.modulusLength);
+          advise(operations.DECRYPT, keyObj.algorithm.modulusLength);
           const msgBytes = Uint8Array.from(atob(message), (c) => c.codePointAt(0));
           const decrypted = await globalThis.crypto.subtle.decrypt(
-            { name: "RSA-OAEP" },
+            { name: algorithms.RSA_OAEP },
             keyObj,
             msgBytes
           );
@@ -6146,16 +6224,16 @@ ${PRIVATE_CLOSING}
           // both parameters must be strings, publicKey PEM formatted
           encrypt: async function(publicKey, message) {
             const keyObj = await globalThis.crypto.subtle.importKey(
-              "spki",
+              keyFormats.SPKI,
               pemToDer(publicKey),
-              { name: "RSA-OAEP", hash: "SHA-256" },
+              { name: algorithms.RSA_OAEP, hash: algorithms.SHA_256 },
               false,
-              ["encrypt"]
+              [operations.ENCRYPT]
             );
-            advise("encrypt", keyObj.algorithm.modulusLength);
+            advise(operations.ENCRYPT, keyObj.algorithm.modulusLength);
             const msgBytes = new TextEncoder().encode(message);
             const encrypted = await globalThis.crypto.subtle.encrypt(
-              { name: "RSA-OAEP" },
+              { name: algorithms.RSA_OAEP },
               keyObj,
               msgBytes
             );
@@ -6178,12 +6256,12 @@ ${PRIVATE_CLOSING}
                 const startTime = Date.now();
                 let key = new NodeRSA2({ b: keySize });
                 const endTime = Date.now();
-                advise("generateKeys", key.getKeySize());
+                advise(operations.GENERATE_KEYS, key.getKeySize());
                 const keys = {
                   keySize,
                   time: endTime - startTime,
-                  private: key.exportKey("pkcs8-private-pem"),
-                  public: key.exportKey("pkcs8-public-pem")
+                  private: key.exportKey(rsaPem.PRIVATE),
+                  public: key.exportKey(rsaPem.PUBLIC)
                 };
                 if (next) {
                   next(null, keys);
@@ -6199,12 +6277,12 @@ ${PRIVATE_CLOSING}
           },
           sign: function(privateKey, message) {
             let key = new NodeRSA2(privateKey);
-            advise("sign", key.getKeySize());
+            advise(operations.SIGN, key.getKeySize());
             return key.sign(message, "base64");
           },
           verify: function(publicKey, message, signature) {
             let key = new NodeRSA2(publicKey);
-            advise("verify", key.getKeySize());
+            advise(operations.VERIFY, key.getKeySize());
             return key.verify(message, signature, "utf8", "base64");
           }
         };
@@ -6221,33 +6299,51 @@ ${PRIVATE_CLOSING}
     }
   });
 
+  // src/provider-names.js
+  var require_provider_names = __commonJS({
+    "src/provider-names.js"(exports, module) {
+      module.exports = Object.freeze({
+        WEB: "Web Crypto",
+        NODE: "node:crypto",
+        NOBLE: "Noble"
+      });
+    }
+  });
+
   // src/web-provider.js
   var require_web_provider = __commonJS({
     "src/web-provider.js"(exports, module) {
+      var { algorithms, keyFormats, usages } = require_native_crypto();
+      var { suites, agreement } = require_suites();
+      var operations = require_operations();
+      var namedCurves = Object.freeze({ P256: "P-256", P384: "P-384" });
       var curves = {
-        x25519: { name: "X25519" },
-        ed25519: { name: "Ed25519" },
-        p256: { name: "ECDH", namedCurve: "P-256" },
-        p384: { name: "ECDH", namedCurve: "P-384" },
-        ecdsa256: { name: "ECDSA", namedCurve: "P-256" },
-        ecdsa384: { name: "ECDSA", namedCurve: "P-384" }
+        [suites.X25519]: { name: algorithms.X25519 },
+        [suites.ED25519]: { name: algorithms.ED25519 },
+        [suites.P256]: { name: algorithms.ECDH, namedCurve: namedCurves.P256 },
+        [suites.P384]: { name: algorithms.ECDH, namedCurve: namedCurves.P384 },
+        [suites.ECDSA_256]: { name: algorithms.ECDSA, namedCurve: namedCurves.P256 },
+        [suites.ECDSA_384]: { name: algorithms.ECDSA, namedCurve: namedCurves.P384 }
       };
-      var ml = { mlkem768: { name: "ML-KEM-768" }, mldsa65: { name: "ML-DSA-65" } };
-      var signing = /* @__PURE__ */ new Set(["ed25519", "ecdsa256", "ecdsa384", "mldsa65", "dual1"]);
-      var agreement = /* @__PURE__ */ new Set(["p256", "p384", "x25519"]);
-      var suites = [...Object.keys(curves), ...Object.keys(ml), "dual1", "xwing10"];
+      var ml = {
+        [suites.ML_KEM_768]: { name: algorithms.ML_KEM_768 },
+        [suites.ML_DSA_65]: { name: algorithms.ML_DSA_65 }
+      };
       function webProvider(suite) {
         const subtle = globalThis.crypto?.subtle;
         const algorithm = curves[suite] || ml[suite];
         if (!algorithm || !subtle) return null;
-        const signAlgorithm = algorithm.name === "ECDSA" ? { name: "ECDSA", hash: suite === "ecdsa256" ? "SHA-256" : "SHA-384" } : algorithm;
-        const formats = ml[suite] ? ["raw-public", "raw-seed"] : ["spki", "pkcs8"];
-        const usages = agreement.has(suite) ? [[], ["deriveBits"]] : [["verify"], ["sign"]];
-        if (suite === "mlkem768") usages.splice(0, 2, ["encapsulateBits"], ["decapsulateBits"]);
-        const load = (bytes, index) => subtle.importKey(formats[index], bytes, algorithm, false, usages[index]);
+        const signAlgorithm = algorithm.name === algorithms.ECDSA ? {
+          name: algorithms.ECDSA,
+          hash: suite === suites.ECDSA_256 ? algorithms.SHA_256 : algorithms.SHA_384
+        } : algorithm;
+        const formats = ml[suite] ? [keyFormats.PUBLIC, keyFormats.SEED] : [keyFormats.SPKI, keyFormats.PKCS8];
+        const keyUsages = agreement.has(suite) ? [[], [usages.DERIVE_BITS]] : [[operations.VERIFY], [operations.SIGN]];
+        if (suite === suites.ML_KEM_768) keyUsages.splice(0, 2, [usages.ENCAPSULATE_BITS], [usages.DECAPSULATE_BITS]);
+        const load = (bytes, index) => subtle.importKey(formats[index], bytes, algorithm, false, keyUsages[index]);
         return {
           async generate() {
-            const pair = await subtle.generateKey(algorithm, true, usages.flat());
+            const pair = await subtle.generateKey(algorithm, true, keyUsages.flat());
             const [pub, priv] = await Promise.all([
               subtle.exportKey(formats[0], pair.publicKey),
               subtle.exportKey(formats[1], pair.privateKey)
@@ -6260,7 +6356,7 @@ ${PRIVATE_CLOSING}
             const value = await subtle.deriveBits(
               { name: algorithm.name, public: publicKey },
               await load(priv, 1),
-              suite === "p384" ? 384 : 256
+              suite === suites.P384 ? 384 : 256
             );
             const bytes = new Uint8Array(value);
             if (!bytes.some(Boolean)) throw new Error("Invalid agreement");
@@ -6281,7 +6377,7 @@ ${PRIVATE_CLOSING}
           }
         };
       }
-      module.exports = { webProvider, signing, agreement, suites };
+      module.exports = { webProvider };
     }
   });
 
@@ -6319,7 +6415,10 @@ ${PRIVATE_CLOSING}
   // src/providers.js
   var require_providers = __commonJS({
     "src/providers.js"(exports, module) {
-      var { webProvider, signing, agreement, suites } = require_web_provider();
+      var providerNames = require_provider_names();
+      var { suites, dualComponents, signing, agreement, experimental } = require_suites();
+      var operations = require_operations();
+      var { webProvider } = require_web_provider();
       var { encode } = require_bytes();
       async function works(suite, api) {
         try {
@@ -6336,8 +6435,10 @@ ${PRIVATE_CLOSING}
           return false;
         }
       }
+      var suiteIds = Object.values(suites);
+      var unsupportedSuite = "ERR_UNSUPPORTED_SUITE";
       function providers(extras, node) {
-        const names = /* @__PURE__ */ new Set(["Web Crypto", "node:crypto"]);
+        const names = /* @__PURE__ */ new Set([providerNames.WEB, providerNames.NODE]);
         for (const plugin of extras) {
           if (!plugin?.name || !plugin.suites || names.has(plugin.name))
             throw new Error("Invalid or duplicate provider");
@@ -6347,7 +6448,7 @@ ${PRIVATE_CLOSING}
         const plugins = [node, ...extras].filter(Boolean);
         async function probe(suite) {
           const native = webProvider(suite);
-          if (native && await works(suite, native)) return { api: native, name: "Web Crypto" };
+          if (native && await works(suite, native)) return { api: native, name: providerNames.WEB };
           for (const plugin of plugins) {
             const api = plugin.suites[suite];
             if (api && await works(suite, api)) return { api, name: plugin.name };
@@ -6359,29 +6460,30 @@ ${PRIVATE_CLOSING}
           return cache.get(suite);
         }
         async function resolve(suite) {
-          if (!suites.includes(suite)) throw new Error("Unknown suite");
-          const parts = suite === "dual1" ? ["ed25519", "mldsa65"] : [suite];
+          if (!suiteIds.includes(suite)) throw new Error("Unknown suite");
+          const parts = suite === suites.DUAL_1 ? dualComponents : [suite];
           const result = await Promise.all(parts.map(select));
           if (result.includes(null))
             throw Object.assign(new Error("Unavailable suite. Check runtime or register a local provider."), {
-              code: "ERR_UNSUPPORTED_SUITE"
+              code: unsupportedSuite
             });
           return result;
         }
         async function capabilities() {
           const rows = await Promise.all(
-            suites.map(async (suite) => {
+            suiteIds.map(async (suite) => {
               const selected = await resolve(suite).catch(() => null);
               const provider = selected ? [...new Set(selected.map((p) => p.name))].join(" + ") : null;
-              const operations = signing.has(suite) ? ["sign", "verify"] : ["encrypt", "decrypt"];
-              if (agreement.has(suite)) operations.push("derive");
-              if (suite === "mlkem768") operations.push("encapsulate", "decapsulate");
-              return operations.map((operation) => ({
+              const supportedOperations = signing.has(suite) ? [operations.SIGN, operations.VERIFY] : [operations.ENCRYPT, operations.DECRYPT];
+              if (agreement.has(suite)) supportedOperations.push(operations.DERIVE);
+              if (suite === suites.ML_KEM_768)
+                supportedOperations.push(operations.ENCAPSULATE, operations.DECAPSULATE);
+              return supportedOperations.map((operation) => ({
                 suite,
                 operation,
                 available: !!selected,
                 provider,
-                experimental: ["mlkem768", "mldsa65", "dual1", "xwing10"].includes(suite)
+                experimental: experimental.has(suite)
               }));
             })
           );
@@ -6393,23 +6495,33 @@ ${PRIVATE_CLOSING}
     }
   });
 
+  // src/key-roles.js
+  var require_key_roles = __commonJS({
+    "src/key-roles.js"(exports, module) {
+      var visibility = Object.freeze({ PUBLIC: "public", PRIVATE: "private" });
+      var purpose = Object.freeze({ SIGNATURE: "signature", RECIPIENT: "recipient" });
+      module.exports = { visibility, purpose };
+    }
+  });
+
   // src/keys.js
   var require_keys = __commonJS({
     "src/keys.js"(exports, module) {
-      var { signing } = require_web_provider();
+      var { suites, signing, dualComponents } = require_suites();
+      var { visibility: keyVisibility, purpose: keyPurpose } = require_key_roles();
       var { encode, decode } = require_bytes();
-      var sizes = { mlkem768: [1184, 64], mldsa65: [1952, 32], xwing10: [1216, 32] };
+      var sizes = { [suites.ML_KEM_768]: [1184, 64], [suites.ML_DSA_65]: [1952, 32], [suites.XWING_10]: [1216, 32] };
       async function validate(suite, api, bytes, secret) {
         const size = sizes[suite]?.[Number(secret)];
         if (size && bytes.length !== size) throw new Error("Invalid key length");
         await api.validate?.(bytes, secret);
-        if (!secret && (suite === "mlkem768" || suite === "xwing10")) await api.encapsulate(bytes);
-        if (!secret && suite === "x25519") await api.derive((await api.generate()).privateKey, bytes);
+        if (!secret && (suite === suites.ML_KEM_768 || suite === suites.XWING_10)) await api.encapsulate(bytes);
+        if (!secret && suite === suites.X25519) await api.derive((await api.generate()).privateKey, bytes);
       }
       module.exports = function keyStore(resolve) {
         const data = /* @__PURE__ */ new WeakMap();
         function save(suite, visibility, parts, extractable, publicParts) {
-          const purpose = signing.has(suite) ? "signature" : "recipient";
+          const purpose = signing.has(suite) ? keyPurpose.SIGNATURE : keyPurpose.RECIPIENT;
           const handle = Object.freeze({ suite, visibility, purpose });
           data.set(handle, { parts, extractable, publicParts });
           return handle;
@@ -6424,10 +6536,10 @@ ${PRIVATE_CLOSING}
           const pairs = await Promise.all(providers.map((p) => p.api.generate()));
           const pubs = pairs.map((p) => p.publicKey);
           return {
-            publicKey: save(suite, "public", pubs, true),
+            publicKey: save(suite, keyVisibility.PUBLIC, pubs, true),
             privateKey: save(
               suite,
-              "private",
+              keyVisibility.PRIVATE,
               pairs.map((p) => p.privateKey),
               extractable === true,
               pubs
@@ -6439,15 +6551,16 @@ ${PRIVATE_CLOSING}
           if (!state?.extractable) throw new Error("Key export disabled");
           const { suite, purpose, visibility } = key;
           const record = { version: 1, suite, purpose, visibility, components: state.parts.map(encode) };
-          if (suite === "dual1" && visibility === "private") record.publicComponents = state.publicParts.map(encode);
+          if (suite === suites.DUAL_1 && visibility === keyVisibility.PRIVATE)
+            record.publicComponents = state.publicParts.map(encode);
           return record;
         }
         async function importKey({ version, suite, purpose, visibility, components, publicComponents }, { extractable = false } = {}) {
-          const secret = visibility === "private";
-          const expected = signing.has(suite) ? "signature" : "recipient";
-          if (version !== 1 || !secret && visibility !== "public" || purpose !== expected)
+          const secret = visibility === keyVisibility.PRIVATE;
+          const expected = signing.has(suite) ? keyPurpose.SIGNATURE : keyPurpose.RECIPIENT;
+          if (version !== 1 || !secret && visibility !== keyVisibility.PUBLIC || purpose !== expected)
             throw new Error("Invalid key metadata");
-          const count = suite === "dual1" ? 2 : 1;
+          const count = suite === suites.DUAL_1 ? 2 : 1;
           if (!Array.isArray(components) || components.length !== count) throw new Error("Invalid components");
           const parts = Array.from(components, decode);
           const paired = count === 2 && secret;
@@ -6457,7 +6570,7 @@ ${PRIVATE_CLOSING}
           const selected = await resolve(suite);
           await Promise.all(
             selected.map(async ({ api }, i) => {
-              const type = count === 1 ? suite : ["ed25519", "mldsa65"][i];
+              const type = count === 1 ? suite : dualComponents[i];
               await validate(type, api, parts[i], secret);
               if (pubs) {
                 await validate(type, api, pubs[i], false);
@@ -6477,25 +6590,38 @@ ${PRIVATE_CLOSING}
   // src/recipient.js
   var require_recipient = __commonJS({
     "src/recipient.js"(exports, module) {
-      var { agreement } = require_web_provider();
+      var { algorithms, keyFormats, usages } = require_native_crypto();
+      var { suites, agreement } = require_suites();
+      var operations = require_operations();
+      var { visibility: keyVisibility, purpose: keyPurpose } = require_key_roles();
       var { text, encode, decode, concat: concat2 } = require_bytes();
+      var prefixes = Object.freeze({ TEXT: "sfetr1", WRAPPED_KEY: "sfetw1" });
       async function mac(key, bytes) {
-        const hmac = await crypto.subtle.importKey("raw", key, { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
-        return crypto.subtle.sign("HMAC", hmac, bytes);
+        const hmac = await crypto.subtle.importKey(
+          keyFormats.RAW,
+          key,
+          { name: algorithms.HMAC, hash: algorithms.SHA_256 },
+          false,
+          [operations.SIGN]
+        );
+        return crypto.subtle.sign(algorithms.HMAC, hmac, bytes);
       }
       async function deriveKey(bytes, salt, info) {
         if (info.length > 1024) {
           const prk = await mac(salt, bytes);
           const raw = await mac(prk, concat2(info, Uint8Array.of(1)));
-          return crypto.subtle.importKey("raw", raw, "AES-GCM", false, ["encrypt", "decrypt"]);
+          return crypto.subtle.importKey(keyFormats.RAW, raw, algorithms.AES_GCM, false, [
+            operations.ENCRYPT,
+            operations.DECRYPT
+          ]);
         }
-        const base = await crypto.subtle.importKey("raw", bytes, "HKDF", false, ["deriveKey"]);
+        const base = await crypto.subtle.importKey(keyFormats.RAW, bytes, algorithms.HKDF, false, [usages.DERIVE_KEY]);
         return crypto.subtle.deriveKey(
-          { name: "HKDF", hash: "SHA-256", salt, info },
+          { name: algorithms.HKDF, hash: algorithms.SHA_256, salt, info },
           base,
-          { name: "AES-GCM", length: 256 },
+          { name: algorithms.AES_GCM, length: 256 },
           false,
-          ["encrypt", "decrypt"]
+          [operations.ENCRYPT, operations.DECRYPT]
         );
       }
       async function encapsulate(api, suite, pub) {
@@ -6504,7 +6630,7 @@ ${PRIVATE_CLOSING}
         return { ciphertext: pair.publicKey, sharedKey: await api.derive(pair.privateKey, pub) };
       }
       function checkCiphertext(suite, bytes) {
-        const sizes = { xwing10: 1120, mlkem768: 1088 };
+        const sizes = { [suites.XWING_10]: 1120, [suites.ML_KEM_768]: 1088 };
         if (sizes[suite] && bytes.length !== sizes[suite]) throw new Error("Invalid encapsulation");
       }
       module.exports = function recipient(read, resolve) {
@@ -6514,19 +6640,19 @@ ${PRIVATE_CLOSING}
         async function seal(prefix, key, bytes) {
           const {
             parts: [pub]
-          } = read(key, "public", "recipient");
+          } = read(key, keyVisibility.PUBLIC, keyPurpose.RECIPIENT);
           const { ciphertext, sharedKey } = await encapsulate(await apiFor(key), key.suite, pub);
           const iv = crypto.getRandomValues(new Uint8Array(12));
           const header = [prefix, key.suite, encode(ciphertext), encode(iv)].join(".");
           const additionalData = text(header);
           const secret = await deriveKey(sharedKey, iv, additionalData);
-          const body = await crypto.subtle.encrypt({ name: "AES-GCM", iv, additionalData }, secret, bytes);
+          const body = await crypto.subtle.encrypt({ name: algorithms.AES_GCM, iv, additionalData }, secret, bytes);
           return header + "." + encode(new Uint8Array(body));
         }
         async function open(prefix, key, record) {
           const {
             parts: [priv]
-          } = read(key, "private", "recipient");
+          } = read(key, keyVisibility.PRIVATE, keyPurpose.RECIPIENT);
           const api = await apiFor(key);
           try {
             const fields = record.split(".");
@@ -6534,21 +6660,21 @@ ${PRIVATE_CLOSING}
               throw new Error("Invalid header");
             const [enc, iv, body] = fields.slice(2).map(decode);
             if (iv.length !== 12 || body.length < 16) throw new Error("Invalid length");
-            if (prefix === "sfetw1" && body.length !== 48) throw new Error("Invalid wrapped key");
+            if (prefix === prefixes.WRAPPED_KEY && body.length !== 48) throw new Error("Invalid wrapped key");
             checkCiphertext(key.suite, enc);
             const shared = agreement.has(key.suite) ? await api.derive(priv, enc) : await api.decapsulate(priv, enc);
             const additionalData = text(fields.slice(0, 4).join("."));
             const secret = await deriveKey(shared, iv, additionalData);
             return new Uint8Array(
-              await crypto.subtle.decrypt({ name: "AES-GCM", iv, additionalData }, secret, body)
+              await crypto.subtle.decrypt({ name: algorithms.AES_GCM, iv, additionalData }, secret, body)
             );
           } catch {
             throw new Error("Cannot open recipient record");
           }
         }
         async function derive(priv, pub, salt, context) {
-          const a = read(priv, "private", "recipient");
-          const b = read(pub, "public", "recipient");
+          const a = read(priv, keyVisibility.PRIVATE, keyPurpose.RECIPIENT);
+          const b = read(pub, keyVisibility.PUBLIC, keyPurpose.RECIPIENT);
           if (!agreement.has(priv.suite) || priv.suite !== pub.suite) throw new Error("Curve mismatch");
           if (!ArrayBuffer.isView(salt) || salt.BYTES_PER_ELEMENT !== 1 || !salt.length || !context)
             throw new Error("Salt and context required");
@@ -6559,13 +6685,13 @@ ${PRIVATE_CLOSING}
         }
         const kem = {
           async encapsulate(key) {
-            const state = read(key, "public", "recipient");
-            if (key.suite !== "mlkem768") throw new TypeError("ML-KEM required");
+            const state = read(key, keyVisibility.PUBLIC, keyPurpose.RECIPIENT);
+            if (key.suite !== suites.ML_KEM_768) throw new TypeError("ML-KEM required");
             return (await apiFor(key)).encapsulate(state.parts[0]);
           },
           async decapsulate(key, ciphertext) {
-            const state = read(key, "private", "recipient");
-            if (key.suite !== "mlkem768") throw new TypeError("ML-KEM required");
+            const state = read(key, keyVisibility.PRIVATE, keyPurpose.RECIPIENT);
+            if (key.suite !== suites.ML_KEM_768) throw new TypeError("ML-KEM required");
             checkCiphertext(key.suite, ciphertext);
             return (await apiFor(key)).decapsulate(state.parts[0], ciphertext);
           }
@@ -6575,19 +6701,19 @@ ${PRIVATE_CLOSING}
           agreement: { derive },
           recipient: {
             async encrypt(key, message) {
-              return seal("sfetr1", key, text(message));
+              return seal(prefixes.TEXT, key, text(message));
             },
             async decrypt(key, record) {
               return new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(
-                await open("sfetr1", key, record)
+                await open(prefixes.TEXT, key, record)
               );
             },
             async wrap(key, bytes) {
               if (!ArrayBuffer.isView(bytes) || bytes.BYTES_PER_ELEMENT !== 1 || bytes.length !== 32)
                 throw new Error("Expected AES-256 bytes");
-              return seal("sfetw1", key, new Uint8Array(bytes));
+              return seal(prefixes.WRAPPED_KEY, key, new Uint8Array(bytes));
             },
-            unwrap: (key, record) => open("sfetw1", key, record)
+            unwrap: (key, record) => open(prefixes.WRAPPED_KEY, key, record)
           }
         };
       };
@@ -6597,32 +6723,36 @@ ${PRIVATE_CLOSING}
   // src/signatures.js
   var require_signatures = __commonJS({
     "src/signatures.js"(exports, module) {
+      var { suites } = require_suites();
+      var { visibility: keyVisibility, purpose: keyPurpose } = require_key_roles();
       var { text, encode, decode, concat: concat2 } = require_bytes();
+      var dualHeader = "sfets1." + suites.DUAL_1;
+      var dualDomain = text("sfet-" + suites.DUAL_1 + "\0");
       function frame(bytes) {
         const length = new Uint8Array(4);
         new DataView(length.buffer).setUint32(0, bytes.length);
         return concat2(length, bytes);
       }
       function payload(suite, pubs, message) {
-        if (suite !== "dual1") return text(message);
-        return concat2(text("sfet-dual1\0"), ...pubs.map(frame), text(message));
+        if (suite !== suites.DUAL_1) return text(message);
+        return concat2(dualDomain, ...pubs.map(frame), text(message));
       }
       module.exports = function signatures(read, resolve) {
         async function sign(key, message) {
-          const { parts, publicParts } = read(key, "private", "signature");
+          const { parts, publicParts } = read(key, keyVisibility.PRIVATE, keyPurpose.SIGNATURE);
           const input = payload(key.suite, publicParts, message);
           const selected = await resolve(key.suite);
           const result = await Promise.all(selected.map(({ api }, i) => api.sign(parts[i], input)));
           const encoded = result.map(encode).join(".");
-          return key.suite === "dual1" ? "sfets1.dual1." + encoded : encoded;
+          return key.suite === suites.DUAL_1 ? dualHeader + "." + encoded : encoded;
         }
         async function verify(key, message, signature) {
-          const { parts } = read(key, "public", "signature");
+          const { parts } = read(key, keyVisibility.PUBLIC, keyPurpose.SIGNATURE);
           const input = payload(key.suite, parts, message);
           const selected = await resolve(key.suite);
           if (typeof signature !== "string") return false;
           const fields = signature.split(".");
-          if (key.suite === "dual1" && fields.splice(0, 2).join(".") !== "sfets1.dual1") return false;
+          if (key.suite === suites.DUAL_1 && fields.splice(0, 2).join(".") !== dualHeader) return false;
           if (fields.length !== parts.length) return false;
           try {
             const checks = await Promise.all(
@@ -6641,9 +6771,24 @@ ${PRIVATE_CLOSING}
   // src/migration.js
   var require_migration = __commonJS({
     "src/migration.js"(exports, module) {
+      var { algorithms, keyFormats } = require_native_crypto();
+      var { suites } = require_suites();
+      var operations = require_operations();
+      var { visibility: keyVisibility } = require_key_roles();
+      var formats = Object.freeze({ RSA: "rsa", SEALED: "sealed", RECIPIENT: "recipient", CBC: "cbc", GCM: "gcm" });
+      var encodings = Object.freeze({ UTF8: "utf8", BASE64: "base64" });
+      var exposures = Object.freeze({
+        NONE: "none",
+        CLASSICAL: "classical",
+        POST_QUANTUM: "post-quantum",
+        HYBRID: "hybrid"
+      });
       var encoder = new TextEncoder();
-      var formats = ["xwing10", "mlkem768", "x25519", "p256", "p384", "rsa"];
-      var classical = new Set(formats.slice(2));
+      var recipientSuites = [suites.XWING_10, suites.ML_KEM_768, suites.X25519, suites.P256, suites.P384];
+      var supportedFormats = /* @__PURE__ */ new Set([...recipientSuites, formats.RSA]);
+      var publicKeyStart = "-----BEGIN PUBLIC KEY-----";
+      var publicKeyEnd = "-----END PUBLIC KEY-----";
+      var classical = /* @__PURE__ */ new Set([suites.X25519, suites.P256, suites.P384, formats.RSA]);
       function snapshot(recipients) {
         const seen = /* @__PURE__ */ new Set();
         return recipients.map(({ id, keys, minimum, allow }) => {
@@ -6653,15 +6798,15 @@ ${PRIVATE_CLOSING}
         });
       }
       async function acceptsRsa(pem) {
-        if (typeof pem !== "string" || !pem.startsWith("-----BEGIN PUBLIC KEY-----")) return false;
+        if (typeof pem !== "string" || !pem.startsWith(publicKeyStart)) return false;
         try {
-          const body = pem.replace("-----BEGIN PUBLIC KEY-----", "").replace("-----END PUBLIC KEY-----", "");
+          const body = pem.replace(publicKeyStart, "").replace(publicKeyEnd, "");
           await crypto.subtle.importKey(
-            "spki",
+            keyFormats.SPKI,
             Uint8Array.from(atob(body), (c) => c.codePointAt(0)),
-            { name: "RSA-OAEP", hash: "SHA-256" },
+            { name: algorithms.RSA_OAEP, hash: algorithms.SHA_256 },
             false,
-            ["encrypt"]
+            [operations.ENCRYPT]
           );
           return true;
         } catch {
@@ -6669,71 +6814,75 @@ ${PRIVATE_CLOSING}
         }
       }
       async function routeFor(client, supported, { id, keys, minimum, allow }) {
-        const eligible = formats.slice(0, -1).filter((format2) => {
+        const eligible = recipientSuites.filter((format2) => {
           const key = keys[format2];
-          return supported.has(format2) && client.keys.isKey(key) && key.suite === format2 && key.visibility === "public";
+          return supported.has(format2) && client.keys.isKey(key) && key.suite === format2 && key.visibility === keyVisibility.PUBLIC;
         });
-        if (await acceptsRsa(keys.rsa)) eligible.push("rsa");
+        if (await acceptsRsa(keys[formats.RSA])) eligible.push(formats.RSA);
         const blocked = (reason) => ({ id, eligible, format: null, ready: false, reason });
-        if (minimum !== void 0 && !formats.includes(minimum)) return blocked("Unknown minimum");
-        if (Object.hasOwn(keys, "xwing10") && !eligible.includes("xwing10"))
+        if (minimum !== void 0 && !supportedFormats.has(minimum)) return blocked("Unknown minimum");
+        if (Object.hasOwn(keys, suites.XWING_10) && !eligible.includes(suites.XWING_10))
           return blocked("Hybrid route unavailable");
-        const format = eligible.includes("xwing10") ? "xwing10" : allow;
+        const format = eligible.includes(suites.XWING_10) ? suites.XWING_10 : allow;
         if (!eligible.includes(format)) return blocked("Missing trusted key, permission or provider");
-        if (minimum && minimum !== format && format !== "xwing10") return blocked("Pinned format unavailable");
+        if (minimum && minimum !== format && format !== suites.XWING_10) return blocked("Pinned format unavailable");
         return { id, eligible, format, ready: true, reason: "Trusted route available" };
       }
       function summarize(routes) {
         const legacyCount = routes.filter((r) => classical.has(r.format)).length;
         const blockedCount = routes.filter((r) => !r.ready).length;
-        let exposure = "none";
-        if (legacyCount) exposure = "classical";
-        else if (routes.some((r) => r.format === "mlkem768")) exposure = "post-quantum";
-        else if (routes.some((r) => r.ready)) exposure = "hybrid";
+        let exposure = exposures.NONE;
+        if (legacyCount) exposure = exposures.CLASSICAL;
+        else if (routes.some((r) => r.format === suites.ML_KEM_768)) exposure = exposures.POST_QUANTUM;
+        else if (routes.some((r) => r.ready)) exposure = exposures.HYBRID;
         return { routes, legacyCount, blockedCount, exposure };
       }
       async function readClassic(client, { format, key, record, parameter }) {
         const mode = client.aes[format];
         mode.validateKey(key);
-        const cbc = format === "cbc";
+        const cbc = format === formats.CBC;
         const iv = parameter ?? (cbc ? mode.NULL_IV : void 0);
         if (cbc) mode.validateIv(iv);
         else mode.validateNonce(iv);
         const legacyLength = cbc ? 16 : 12;
         const bytes = iv.length === legacyLength ? encoder.encode(iv) : Uint8Array.from(iv.match(/../g), (part) => Number.parseInt(part, 16));
-        const aesKey = await crypto.subtle.importKey("raw", encoder.encode(key), mode.algorithm, false, ["decrypt"]);
+        const aesKey = await crypto.subtle.importKey(keyFormats.RAW, encoder.encode(key), mode.algorithm, false, [
+          operations.DECRYPT
+        ]);
         const ciphertext = Uint8Array.from(atob(record), (c) => c.codePointAt(0));
         const plain = await crypto.subtle.decrypt({ name: mode.algorithm, iv: bytes }, aesKey, ciphertext);
         return new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(plain);
       }
       async function read(client, { format, key, record, parameter, trustedDigest }) {
-        if (format === "recipient") return client.recipient.decrypt(key, record);
-        if (format === "sealed") return client.aes.open(key, record);
-        if (format === "rsa") return client.rsa.decryptExact(key, record);
-        if (format === "gcm") return readClassic(client, { format, key, record, parameter });
-        if (format !== "cbc") throw new Error("Unknown source format");
+        if (format === formats.RECIPIENT) return client.recipient.decrypt(key, record);
+        if (format === formats.SEALED) return client.aes.open(key, record);
+        if (format === formats.RSA) return client.rsa.decryptExact(key, record);
+        if (format === formats.GCM) return readClassic(client, { format, key, record, parameter });
+        if (format !== formats.CBC) throw new Error("Unknown source format");
         if (!/^[0-9a-f]{64}$/.test(trustedDigest)) throw new Error("Trusted plaintext digest required");
         const text = await readClassic(client, { format, key, record, parameter });
-        const hash = new Uint8Array(await crypto.subtle.digest("SHA-256", encoder.encode(text)));
+        const hash = new Uint8Array(await crypto.subtle.digest(algorithms.SHA_256, encoder.encode(text)));
         const digest = Array.from(hash, (b) => b.toString(16).padStart(2, "0")).join("");
         if (digest !== trustedDigest) throw new Error("Integrity check failed");
         return text;
       }
       async function recover(client, { format, key, record, encoding }) {
-        if (format === "recipient") return client.recipient.unwrap(key, record);
-        if (format === "sealed") {
-          if (key?.algorithm?.name !== "AES-GCM") throw new Error("AES-GCM key required");
-          return new Uint8Array(await crypto.subtle.exportKey("raw", key));
+        if (format === formats.RECIPIENT) return client.recipient.unwrap(key, record);
+        if (format === formats.SEALED) {
+          if (key?.algorithm?.name !== algorithms.AES_GCM) throw new Error("AES-GCM key required");
+          return new Uint8Array(await crypto.subtle.exportKey(keyFormats.RAW, key));
         }
-        if (format !== "rsa") throw new Error("Unknown key format");
+        if (format !== formats.RSA) throw new Error("Unknown key format");
         const text = await client.rsa.decryptExact(key, record);
-        if (encoding === "utf8") return encoder.encode(text);
-        if (encoding !== "base64" || btoa(atob(text)) !== text) throw new Error("Key encoding mismatch");
+        if (encoding === encodings.UTF8) return encoder.encode(text);
+        if (encoding !== encodings.BASE64 || btoa(atob(text)) !== text) throw new Error("Key encoding mismatch");
         return Uint8Array.from(atob(text), (c) => c.codePointAt(0));
       }
       async function checkSample(client, bytes, sample) {
         if (bytes.length !== 32) throw new Error("Expected 256-bit key");
-        const key = await crypto.subtle.importKey("raw", bytes, "AES-GCM", false, ["decrypt"]);
+        const key = await crypto.subtle.importKey(keyFormats.RAW, bytes, algorithms.AES_GCM, false, [
+          operations.DECRYPT
+        ]);
         await client.aes.open(key, sample);
       }
       module.exports = function migration(client) {
@@ -6741,7 +6890,7 @@ ${PRIVATE_CLOSING}
           const entries = snapshot(recipients);
           const capabilities = await client.capabilities();
           const supported = new Set(
-            capabilities.filter((c) => c.available && c.operation === "encrypt").map((c) => c.suite)
+            capabilities.filter((c) => c.available && c.operation === operations.ENCRYPT).map((c) => c.suite)
           );
           return summarize(await Promise.all(entries.map((entry) => routeFor(client, supported, entry))));
         }
@@ -6753,7 +6902,7 @@ ${PRIVATE_CLOSING}
           const deliveries = await Promise.all(
             report.routes.map(async ({ id, format }, i) => {
               const key = entries[i].keys[format];
-              if (format === "rsa") {
+              if (format === formats.RSA) {
                 if (text.startsWith("\uFEFF"))
                   throw new Error("Legacy RSA readers strip the initial byte order mark");
                 const limit = Math.ceil(client.rsa.inspectKey(key).bits / 8) - 66;
@@ -6766,7 +6915,7 @@ ${PRIVATE_CLOSING}
           return { ...report, deliveries };
         }
         async function verifyDelivery({ record, format }, privateKey, expected) {
-          if (format === "rsa") return await client.rsa.decrypt(privateKey, record) === expected;
+          if (format === formats.RSA) return await client.rsa.decrypt(privateKey, record) === expected;
           if (privateKey?.suite !== format) throw new Error("Unexpected delivery format");
           return await client.recipient.decrypt(privateKey, record) === expected;
         }
@@ -6785,7 +6934,7 @@ ${PRIVATE_CLOSING}
           await checkSample(client, await client.recipient.unwrap(privateKey, record), sample);
           return { record, verified: true };
         }
-        return { plan, deliver, verifyDelivery, reEncrypt, rewrap };
+        return { formats, encodings, plan, deliver, verifyDelivery, reEncrypt, rewrap };
       };
     }
   });
@@ -7801,6 +7950,7 @@ ${PRIVATE_CLOSING}
   // src/client.js
   var require_client = __commonJS({
     "src/client.js"(exports, module) {
+      var { suites } = require_suites();
       var rsa = require_security_rsa();
       var providers = require_providers();
       var keyStore = require_keys();
@@ -7823,9 +7973,9 @@ ${PRIVATE_CLOSING}
             ...recipient(read, resolve)
           };
           client.migration = migration(client);
-          return client;
+          return Object.defineProperty(client, "suites", { value: suites, enumerable: true });
         }
-        return { ...createClient(), createClient };
+        return Object.assign(createClient(), { createClient });
       };
     }
   });

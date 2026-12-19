@@ -1,3 +1,6 @@
+const providerNames = require('./provider-names');
+const { keyFormats } = require('./native-crypto');
+const { suites } = require('./suites');
 const native = require('node:crypto');
 
 // Fixed DER headers for seed-only PKCS8 and SPKI (ML-KEM-768 and ML-DSA-65).
@@ -11,15 +14,17 @@ function adapter(signing) {
         : '308204b2300b0609608648016503040402038204a100';
     const load = (header, bytes, type) => ({
         key: Buffer.concat([Buffer.from(header, 'hex'), bytes]),
-        format: 'der',
+        format: keyFormats.DER,
         type
     });
-    const secret = (seed) => native.createPrivateKey(load(privateHeader, seed, 'pkcs8'));
-    const pub = (bytes) => native.createPublicKey(load(publicHeader, bytes, 'spki'));
+    const secret = (seed) => native.createPrivateKey(load(privateHeader, seed, keyFormats.PKCS8));
+    const pub = (bytes) => native.createPublicKey(load(publicHeader, bytes, keyFormats.SPKI));
     return {
         generate() {
             const privateKey = native.randomBytes(signing ? 32 : 64);
-            const der = native.createPublicKey(secret(privateKey)).export({ format: 'der', type: 'spki' });
+            const der = native
+                .createPublicKey(secret(privateKey))
+                .export({ format: keyFormats.DER, type: keyFormats.SPKI });
             if (!der.subarray(0, 22).equals(Buffer.from(publicHeader, 'hex')))
                 throw new Error('Unexpected key format');
             return { privateKey, publicKey: der.subarray(22) };
@@ -30,4 +35,7 @@ function adapter(signing) {
         decapsulate: (seed, ciphertext) => native.decapsulate(secret(seed), ciphertext)
     };
 }
-module.exports = { name: 'node:crypto', suites: { mlkem768: adapter(false), mldsa65: adapter(true) } };
+module.exports = {
+    name: providerNames.NODE,
+    suites: { [suites.ML_KEM_768]: adapter(false), [suites.ML_DSA_65]: adapter(true) }
+};

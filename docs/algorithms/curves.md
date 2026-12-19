@@ -15,8 +15,8 @@ In the demo comparison tool, select **X25519 agreement**. Each peer derives a ke
 Use this example inside the [quick start](../quick-start.md) function.
 
 ```js
-const alice = await client.keys.generate('x25519');
-const bob = await client.keys.generate('x25519');
+const alice = await client.keys.generate(client.suites.X25519);
+const bob = await client.keys.generate(client.suites.X25519);
 const salt = crypto.getRandomValues(new Uint8Array(32));
 const context = 'travel-notes/v1/alice-to-bob';
 const sender = await client.agreement.derive(alice.privateKey, bob.publicKey, salt, context);
@@ -29,6 +29,6 @@ Both sides must agree on the curve, salt and exact context. The salt can travel 
 
 Verify both public keys before use. If someone substitutes keys during exchange, they can agree independently with each side and read relayed traffic. This demonstration assumes trusted keys and does not implement a complete secure session protocol.
 
-Use `p256` or `p384` on both sides for integrations using those NIST curves. For sending a single message with an ephemeral sender key, use the [recipient format](hybrid.md). These curves are classical. X25519 performs agreement while Ed25519 uses separate [signing keys](signatures.md).
+Use `client.suites.P256` or `client.suites.P384` on both sides for integrations using those NIST curves. For sending a single message with an ephemeral sender key, use the [recipient format](hybrid.md). These curves are classical. X25519 performs agreement while Ed25519 uses separate [signing keys](signatures.md).
 
 See [RFC 7748](https://www.rfc-editor.org/rfc/rfc7748) for X25519 and [NIST SP 800-56A](https://csrc.nist.gov/pubs/sp/800/56/a/r3/final) for elliptic curve key establishment.

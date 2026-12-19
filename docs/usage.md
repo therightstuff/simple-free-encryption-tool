@@ -2,7 +2,7 @@
 
 ## Get the library
 
-**Node.js.** Install with `npm install simple-free-encryption-tool` and load it with `const sfet = require('simple-free-encryption-tool')`. See the [npm quick start](../README.md#try-it-in-nodejs) for a complete example.
+**Node.js.** Install with `npm install simple-free-encryption-tool` and load it with `const sfet = require('simple-free-encryption-tool')`. See the [npm quick start](quick-start.md#start-with-a-shared-aes-key) for a complete example.
 
 **Browser.** Copy [windowSfet.js](../dist/js/windowSfet.js) from this repository into your site's JavaScript folder. Load it before your own script on an HTTPS page or localhost:
 
@@ -10,7 +10,7 @@
 <script src="./js/windowSfet.js"></script>
 ```
 
-Your script can now use `window.sfet.aes`. The calls in the [README example](../README.md#try-it-in-nodejs) work the same way once you set `const { aes } = window.sfet`.
+Your script can now use `window.sfet.aes`. The calls in the [browser example](quick-start.md#browser-with-aes) work the same way once you set `const { aes } = window.sfet`.
 
 ## Upgrading from 4.0.5
 

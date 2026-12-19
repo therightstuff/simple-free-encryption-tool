@@ -1,3 +1,4 @@
+const { suites } = require('./suites');
 const rsa = require('./security.rsa');
 const providers = require('./providers');
 const keyStore = require('./keys');
@@ -21,7 +22,7 @@ module.exports = function library(node) {
             ...recipient(read, resolve)
         };
         client.migration = migration(client);
-        return client;
+        return Object.defineProperty(client, 'suites', { value: suites, enumerable: true });
     }
-    return { ...createClient(), createClient };
+    return Object.assign(createClient(), { createClient });
 };

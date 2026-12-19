@@ -13,3 +13,8 @@ CI SHALL retain existing checks and exercise new formats, providers and migratio
 
 - **WHEN** the packed release and rebuilt browser files are tested
 - **THEN** documented examples work with declared dependencies, guide links resolve and default loading works without optional peers
+
+#### Scenario: Detect identifier drift
+
+- **WHEN** a shared suite constant changes its serialized spelling, including the draft 10 X-Wing value
+- **THEN** an independent compatibility assertion SHALL fail even if all current producers and consumers agree on the changed value

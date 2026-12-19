@@ -1,4 +1,7 @@
-const { webProvider, signing, agreement, suites } = require('./web-provider');
+const providerNames = require('./provider-names');
+const { suites, dualComponents, signing, agreement, experimental } = require('./suites');
+const operations = require('./operations');
+const { webProvider } = require('./web-provider');
 const { encode } = require('./bytes');
 
 async function works(suite, api) {
@@ -23,8 +26,11 @@ async function works(suite, api) {
     }
 }
 
+const suiteIds = Object.values(suites);
+const unsupportedSuite = 'ERR_UNSUPPORTED_SUITE';
+
 function providers(extras, node) {
-    const names = new Set(['Web Crypto', 'node:crypto']);
+    const names = new Set([providerNames.WEB, providerNames.NODE]);
     for (const plugin of extras) {
         if (!plugin?.name || !plugin.suites || names.has(plugin.name))
             throw new Error('Invalid or duplicate provider');
@@ -34,7 +40,7 @@ function providers(extras, node) {
     const plugins = [node, ...extras].filter(Boolean);
     async function probe(suite) {
         const native = webProvider(suite);
-        if (native && (await works(suite, native))) return { api: native, name: 'Web Crypto' };
+        if (native && (await works(suite, native))) return { api: native, name: providerNames.WEB };
         for (const plugin of plugins) {
             const api = plugin.suites[suite];
             // Respect provider precedence without exposing work to unselected plugins.
@@ -48,29 +54,32 @@ function providers(extras, node) {
         return cache.get(suite);
     }
     async function resolve(suite) {
-        if (!suites.includes(suite)) throw new Error('Unknown suite');
-        const parts = suite === 'dual1' ? ['ed25519', 'mldsa65'] : [suite];
+        if (!suiteIds.includes(suite)) throw new Error('Unknown suite');
+        const parts = suite === suites.DUAL_1 ? dualComponents : [suite];
         const result = await Promise.all(parts.map(select));
         if (result.includes(null))
             throw Object.assign(new Error('Unavailable suite. Check runtime or register a local provider.'), {
-                code: 'ERR_UNSUPPORTED_SUITE'
+                code: unsupportedSuite
             });
         return result;
     }
     async function capabilities() {
         const rows = await Promise.all(
-            suites.map(async (suite) => {
+            suiteIds.map(async (suite) => {
                 const selected = await resolve(suite).catch(() => null);
                 const provider = selected ? [...new Set(selected.map((p) => p.name))].join(' + ') : null;
-                const operations = signing.has(suite) ? ['sign', 'verify'] : ['encrypt', 'decrypt'];
-                if (agreement.has(suite)) operations.push('derive');
-                if (suite === 'mlkem768') operations.push('encapsulate', 'decapsulate');
-                return operations.map((operation) => ({
+                const supportedOperations = signing.has(suite)
+                    ? [operations.SIGN, operations.VERIFY]
+                    : [operations.ENCRYPT, operations.DECRYPT];
+                if (agreement.has(suite)) supportedOperations.push(operations.DERIVE);
+                if (suite === suites.ML_KEM_768)
+                    supportedOperations.push(operations.ENCAPSULATE, operations.DECAPSULATE);
+                return supportedOperations.map((operation) => ({
                     suite,
                     operation,
                     available: !!selected,
                     provider,
-                    experimental: ['mlkem768', 'mldsa65', 'dual1', 'xwing10'].includes(suite)
+                    experimental: experimental.has(suite)
                 }));
             })
         );

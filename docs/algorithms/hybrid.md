@@ -11,9 +11,9 @@ ML-KEM contribution ─┘
 Use the [optional provider](../providers.md) and a trusted recipient key. This demonstration runs both roles locally.
 
 ```js
-const pair = await client.keys.generate('xwing10');
+const pair = await client.keys.generate(client.suites.XWING_10);
 const message = await client.recipient.encrypt(pair.publicKey, 'Bring a map');
-console.log(message.startsWith('sfetr1.xwing10.'));
+console.log(message.startsWith(`sfetr1.${client.suites.XWING_10}.`));
 console.log(await client.recipient.decrypt(pair.privateKey, message));
 ```
 
@@ -21,7 +21,7 @@ Expect `true` and `Bring a map`. Sending an additional copy through RSA changes 
 
 ## Recipient record layout
 
-The package uses `sfetr1.suite.enc.nonce.body` for text and a distinct `sfetw1` prefix for wrapped key bytes. The final three fields use canonical unpadded Base64url. Keep the whole record, including every dot.
+The package uses `sfetr1.suite.enc.nonce.body` for text and a distinct `sfetw1` prefix for wrapped key bytes. A text record for X-Wing draft 10 begins with `sfetr1.xwing10.`. The final three fields use canonical unpadded Base64url. Keep the whole record, including every dot.
 
 | Suite | Decoded enc field |
 | --- | --- |

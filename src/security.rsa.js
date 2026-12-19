@@ -1,15 +1,19 @@
-﻿const NodeRSA = require('node-rsa').default;
+﻿const { algorithms, keyFormats } = require('./native-crypto');
+const operations = require('./operations');
+const NodeRSA = require('node-rsa').default;
 
-const bands = [
-    [2048, 'legacy', 'RSA_LEGACY'],
-    [3072, 'discouraged', 'RSA_DISCOURAGED'],
-    [4096, 'upgrade-advised', 'RSA_UPGRADE'],
-    [Infinity, 'preferred-classical', null]
-];
+const legacy = Object.freeze({ below: 2048, status: 'legacy', code: 'RSA_LEGACY' });
+const discouraged = Object.freeze({ below: 3072, status: 'discouraged', code: 'RSA_DISCOURAGED' });
+const upgradeAdvised = Object.freeze({ below: 4096, status: 'upgrade-advised', code: 'RSA_UPGRADE' });
+const preferredClassical = Object.freeze({ below: Infinity, status: 'preferred-classical', code: null });
+const bands = [legacy, discouraged, upgradeAdvised, preferredClassical];
+const rsaPem = Object.freeze({ PRIVATE: 'pkcs8-private-pem', PUBLIC: 'pkcs8-public-pem' });
+const hybridRecommendation = 'X-Wing';
+const classicalRecommendation = 'RSA-4096';
 
 function assessment(bits) {
-    const [, status, code] = bands.find(([limit]) => bits < limit);
-    const recommendations = code ? ['RSA-4096', 'X-Wing'] : ['X-Wing'];
+    const { status, code } = bands.find(band => bits < band.below);
+    const recommendations = code ? [classicalRecommendation, hybridRecommendation] : [hybridRecommendation];
     return { bits, status, code, recommendations, quantumResistant: false };
 }
 
@@ -25,16 +29,16 @@ function createRsa() {
 
     async function decrypt(privateKey, message, exact) {
         const keyObj = await globalThis.crypto.subtle.importKey(
-            'pkcs8',
+            keyFormats.PKCS8,
             pemToDer(privateKey),
-            { name: 'RSA-OAEP', hash: 'SHA-256' },
+            { name: algorithms.RSA_OAEP, hash: algorithms.SHA_256 },
             false,
-            ['decrypt']
+            [operations.DECRYPT]
         );
-        advise('decrypt', keyObj.algorithm.modulusLength);
+        advise(operations.DECRYPT, keyObj.algorithm.modulusLength);
         const msgBytes = Uint8Array.from(atob(message), c => c.codePointAt(0));
         const decrypted = await globalThis.crypto.subtle.decrypt(
-            { name: 'RSA-OAEP' }, keyObj, msgBytes
+            { name: algorithms.RSA_OAEP }, keyObj, msgBytes
         );
         return new TextDecoder('utf-8', { fatal: exact, ignoreBOM: exact }).decode(decrypted);
     }
@@ -51,16 +55,16 @@ function createRsa() {
         // both parameters must be strings, publicKey PEM formatted
         encrypt: async function (publicKey, message) {
             const keyObj = await globalThis.crypto.subtle.importKey(
-                'spki',
+                keyFormats.SPKI,
                 pemToDer(publicKey),
-                { name: 'RSA-OAEP', hash: 'SHA-256' },
+                { name: algorithms.RSA_OAEP, hash: algorithms.SHA_256 },
                 false,
-                ['encrypt']
+                [operations.ENCRYPT]
             );
-            advise('encrypt', keyObj.algorithm.modulusLength);
+            advise(operations.ENCRYPT, keyObj.algorithm.modulusLength);
             const msgBytes = new TextEncoder().encode(message);
             const encrypted = await globalThis.crypto.subtle.encrypt(
-                { name: 'RSA-OAEP' }, keyObj, msgBytes
+                { name: algorithms.RSA_OAEP }, keyObj, msgBytes
             );
             return btoa(String.fromCodePoint(...new Uint8Array(encrypted)));
         },
@@ -83,12 +87,12 @@ function createRsa() {
                     const startTime = Date.now();
                     let key = new NodeRSA({ b: keySize });
                     const endTime = Date.now();
-                    advise('generateKeys', key.getKeySize());
+                    advise(operations.GENERATE_KEYS, key.getKeySize());
                     const keys = {
                         keySize: keySize,
                         time: endTime - startTime,
-                        private: key.exportKey('pkcs8-private-pem'),
-                        public: key.exportKey('pkcs8-public-pem')
+                        private: key.exportKey(rsaPem.PRIVATE),
+                        public: key.exportKey(rsaPem.PUBLIC)
                     };
                     if (next) {
                         next(null, keys);
@@ -105,13 +109,13 @@ function createRsa() {
 
         sign: function(privateKey, message) {
             let key = new NodeRSA(privateKey);
-            advise('sign', key.getKeySize());
+            advise(operations.SIGN, key.getKeySize());
             return key.sign(message, 'base64');
         },
 
         verify: function(publicKey, message, signature) {
             let key = new NodeRSA(publicKey);
-            advise('verify', key.getKeySize());
+            advise(operations.VERIFY, key.getKeySize());
             return key.verify(message, signature, 'utf8', 'base64');
         }
     };

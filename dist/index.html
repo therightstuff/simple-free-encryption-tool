@@ -551,14 +551,18 @@
 
             async function migrateSample(client) {
                 const rsa = await client.rsa.generateKeys(2048);
-                const hybrid = await client.keys.generate('xwing10');
+                const hybrid = await client.keys.generate(client.suites.XWING_10);
                 const plan = await client.migration.plan([
-                    { id: 'old', keys: { rsa: rsa.public }, allow: 'rsa' },
-                    { id: 'new', keys: { xwing10: hybrid.publicKey } }
+                    { id: 'old', keys: { [client.migration.formats.RSA]: rsa.public }, allow: client.migration.formats.RSA },
+                    { id: 'new', keys: { [client.suites.XWING_10]: hybrid.publicKey } }
                 ]);
                 if (!plan.routes.every(route => route.ready)) throw new Error('Missing route');
                 const original = await client.rsa.encrypt(rsa.public, 'Meet at noon');
-                const replacement = await client.migration.reEncrypt({ format: 'rsa', key: rsa.private, record: original }, hybrid);
+                const replacement = await client.migration.reEncrypt({
+                    format: client.migration.formats.RSA,
+                    key: rsa.private,
+                    record: original
+                }, hybrid);
                 const recovered = await client.rsa.decrypt(rsa.private, original);
                 if (!replacement.verified || recovered !== 'Meet at noon') throw new Error('Migration failed');
                 return 'The RSA reader recovered “Meet at noon”. The hybrid replacement was verified. ' +
@@ -578,6 +582,8 @@
                     }
                 };
             }
+
+            const agreementOptionPrefix = 'agree-';
 
             async function startTrials(factory = window.sfetNoble) {
                 const byId = id => document.getElementById(id);
@@ -599,7 +605,7 @@
                         run.disabled = !selected;
                         run.textContent = signing() ? 'Sign and verify' : 'Encrypt and decrypt';
                         if (agreement()) run.textContent = 'Agree on a key and test it';
-                        const help = select.value === 'xwing10' ? setup : 'Unavailable here. Check provider setup or use another supported browser.';
+                        const help = select.value === client.suites.XWING_10 ? setup : 'Unavailable here. Check provider setup or use another supported browser.';
                         const note = selected?.experimental ? ' (experimental)' : '';
                         byId('trialProvider').textContent = selected ? 'Using ' + selected.provider + note : help;
                         byId('trialResult').value = '';
@@ -622,7 +628,7 @@
                     };
                     migrate.disabled = true;
                     clearStatus('migrateStatus');
-                    if (!available('xwing10')) return notify('migrateStatus', 'info', setup);
+                    if (!available(client.suites.XWING_10)) return notify('migrateStatus', 'info', setup);
                     migrate.disabled = false;
                     bindTrial(migrate, byId('migrateReset'), 'migrateStatus', () => migrateSample(client));
                     byId('migrateReset').onclick = () => clearStatus('migrateStatus');
@@ -642,7 +648,15 @@
                             <h1>Simple Free Encryption Tool</h1>
                             <p class="lede">Explore AES, RSA, elliptic curves, post-quantum encryption and signatures with the same library used in Node.js. Deliberately copy or download values when you need to use them outside this page.</p>
                             <p class="privacy-note"><strong>Local-only processing.</strong> Your text, keys, and results stay in this page until you explicitly copy a value or download a file. Refreshing clears the page.</p>
-                            <nav class="actions" aria-label="GitHub guides">${guide('quick-start','Quick start')} ${guide('introduction','Introduction')} ${guide('algorithms/index','Algorithm guides')} ${guide('providers','Providers')} ${guide('migration/index','Migration')}</nav>
+                            <nav class="guides" aria-label="GitHub guides">
+                                <ul>
+                                    <li>${guide('quick-start', 'Quick start')} — Run the AES and hybrid examples in Node.js or a browser.</li>
+                                    <li><a href="https://github.com/therightstuff/simple-free-encryption-tool/blob/master/README.md#cryptography-101" target="_blank" rel="noopener noreferrer" title="Read Cryptography 101 on GitHub">Cryptography 101</a> — Learn how to keep a note private and verify its sender.</li>
+                                    <li>${guide('algorithms/index', 'Algorithm guides')} — Compare key strengths and choose a method.</li>
+                                    <li>${guide('providers', 'Provider setup')} — Check native support and enable X-Wing.</li>
+                                    <li>${guide('migration/index', 'Migration')} — Upgrade keys while older readers stay connected.</li>
+                                </ul>
+                            </nav>
                         </header>
                         <div class="tools">
                             <details id="demo-aes" open>
@@ -697,23 +711,23 @@
                                             <label for="trialSuite">Algorithm</label>
                                             <select id="trialSuite" title="Select an operation and algorithm">
                                                 <optgroup label="Encrypt and decrypt">
-                                                    <option value="xwing10">Hybrid · X-Wing</option>
-                                                    <option value="x25519">X25519</option>
-                                                    <option value="p256">P-256</option>
-                                                    <option value="p384">P-384</option>
-                                                    <option value="mlkem768">ML-KEM-768</option>
+                                                    <option value="${sfet.suites.XWING_10}">Hybrid · X-Wing</option>
+                                                    <option value="${sfet.suites.X25519}">X25519</option>
+                                                    <option value="${sfet.suites.P256}">P-256</option>
+                                                    <option value="${sfet.suites.P384}">P-384</option>
+                                                    <option value="${sfet.suites.ML_KEM_768}">ML-KEM-768</option>
                                                 </optgroup>
                                                 <optgroup label="Agree on a shared AES key">
-                                                    <option value="agree-x25519" data-curve="x25519">X25519 agreement</option>
-                                                    <option value="agree-p256" data-curve="p256">P-256 agreement</option>
-                                                    <option value="agree-p384" data-curve="p384">P-384 agreement</option>
+                                                    <option value="${agreementOptionPrefix}${sfet.suites.X25519}" data-curve="${sfet.suites.X25519}">X25519 agreement</option>
+                                                    <option value="${agreementOptionPrefix}${sfet.suites.P256}" data-curve="${sfet.suites.P256}">P-256 agreement</option>
+                                                    <option value="${agreementOptionPrefix}${sfet.suites.P384}" data-curve="${sfet.suites.P384}">P-384 agreement</option>
                                                 </optgroup>
                                                 <optgroup label="Sign and verify" data-sign>
-                                                    <option value="dual1">Dual · Ed25519 + ML-DSA-65</option>
-                                                    <option value="ed25519">Ed25519</option>
-                                                    <option value="ecdsa256">ECDSA P-256</option>
-                                                    <option value="ecdsa384">ECDSA P-384</option>
-                                                    <option value="mldsa65">ML-DSA-65</option>
+                                                    <option value="${sfet.suites.DUAL_1}">Dual · Ed25519 + ML-DSA-65</option>
+                                                    <option value="${sfet.suites.ED25519}">Ed25519</option>
+                                                    <option value="${sfet.suites.ECDSA_256}">ECDSA P-256</option>
+                                                    <option value="${sfet.suites.ECDSA_384}">ECDSA P-384</option>
+                                                    <option value="${sfet.suites.ML_DSA_65}">ML-DSA-65</option>
                                                 </optgroup>
                                             </select>
                                             <p id="trialProvider" role="status" class="field-help">Checking local providers…</p>
@@ -812,6 +826,8 @@
             .app-shell { width: min(1120px, calc(100% - 2rem)); margin: 0 auto; padding: 2rem 0 3rem; }
             .hero { max-width: 760px; padding: 1.5rem 0 1.25rem; }
             .eyebrow { margin: 0 0 .5rem; color: #3958a6; font-size: .85rem; font-weight: 800; letter-spacing: .08em; text-transform: uppercase; }
+            .guides ul { padding-left: 1.2rem; color: #42526b; line-height: 1.5; }
+            .guides li + li { margin-top: .35rem; }
             .hero h1 { margin: 0; font-size: clamp(2rem, 5vw, 3.5rem); line-height: 1.05; letter-spacing: -.045em; }
             .lede { max-width: 64ch; margin: 1rem 0; color: #42526b; font-size: 1.06rem; line-height: 1.65; }
             .privacy-note, .mode-description { margin: 1rem 0; padding: .85rem 1rem; border: 1px solid #adc4e9; border-radius: 10px; color: #263b66; background: #e9f1ff; line-height: 1.45; }
@@ -991,7 +1007,7 @@
 
         <h2>AES</h2>
         <p>Want to encrypt text in your app? Start with the
-            <a href="https://github.com/therightstuff/simple-free-encryption-tool#try-it-in-nodejs">npm quick start</a>.
+            <a href="https://github.com/therightstuff/simple-free-encryption-tool/blob/master/docs/quick-start.md#run-in-nodejs">npm quick start</a>.
             The controls below are for working with a specific encryption format.</p>
         <div>
             <label for="aesModeSelector">Select AES mode:</label>

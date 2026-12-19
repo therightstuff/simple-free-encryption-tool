@@ -1,31 +1,38 @@
+const { algorithms, keyFormats, usages } = require('./native-crypto');
+const { suites, agreement } = require('./suites');
+const operations = require('./operations');
+const namedCurves = Object.freeze({ P256: 'P-256', P384: 'P-384' });
 const curves = {
-    x25519: { name: 'X25519' },
-    ed25519: { name: 'Ed25519' },
-    p256: { name: 'ECDH', namedCurve: 'P-256' },
-    p384: { name: 'ECDH', namedCurve: 'P-384' },
-    ecdsa256: { name: 'ECDSA', namedCurve: 'P-256' },
-    ecdsa384: { name: 'ECDSA', namedCurve: 'P-384' }
+    [suites.X25519]: { name: algorithms.X25519 },
+    [suites.ED25519]: { name: algorithms.ED25519 },
+    [suites.P256]: { name: algorithms.ECDH, namedCurve: namedCurves.P256 },
+    [suites.P384]: { name: algorithms.ECDH, namedCurve: namedCurves.P384 },
+    [suites.ECDSA_256]: { name: algorithms.ECDSA, namedCurve: namedCurves.P256 },
+    [suites.ECDSA_384]: { name: algorithms.ECDSA, namedCurve: namedCurves.P384 }
 };
-const ml = { mlkem768: { name: 'ML-KEM-768' }, mldsa65: { name: 'ML-DSA-65' } };
-const signing = new Set(['ed25519', 'ecdsa256', 'ecdsa384', 'mldsa65', 'dual1']);
-const agreement = new Set(['p256', 'p384', 'x25519']);
-const suites = [...Object.keys(curves), ...Object.keys(ml), 'dual1', 'xwing10'];
+const ml = {
+    [suites.ML_KEM_768]: { name: algorithms.ML_KEM_768 },
+    [suites.ML_DSA_65]: { name: algorithms.ML_DSA_65 }
+};
 
 function webProvider(suite) {
     const subtle = globalThis.crypto?.subtle;
     const algorithm = curves[suite] || ml[suite];
     if (!algorithm || !subtle) return null;
     const signAlgorithm =
-        algorithm.name === 'ECDSA'
-            ? { name: 'ECDSA', hash: suite === 'ecdsa256' ? 'SHA-256' : 'SHA-384' }
+        algorithm.name === algorithms.ECDSA
+            ? {
+                  name: algorithms.ECDSA,
+                  hash: suite === suites.ECDSA_256 ? algorithms.SHA_256 : algorithms.SHA_384
+              }
             : algorithm;
-    const formats = ml[suite] ? ['raw-public', 'raw-seed'] : ['spki', 'pkcs8'];
-    const usages = agreement.has(suite) ? [[], ['deriveBits']] : [['verify'], ['sign']];
-    if (suite === 'mlkem768') usages.splice(0, 2, ['encapsulateBits'], ['decapsulateBits']);
-    const load = (bytes, index) => subtle.importKey(formats[index], bytes, algorithm, false, usages[index]);
+    const formats = ml[suite] ? [keyFormats.PUBLIC, keyFormats.SEED] : [keyFormats.SPKI, keyFormats.PKCS8];
+    const keyUsages = agreement.has(suite) ? [[], [usages.DERIVE_BITS]] : [[operations.VERIFY], [operations.SIGN]];
+    if (suite === suites.ML_KEM_768) keyUsages.splice(0, 2, [usages.ENCAPSULATE_BITS], [usages.DECAPSULATE_BITS]);
+    const load = (bytes, index) => subtle.importKey(formats[index], bytes, algorithm, false, keyUsages[index]);
     return {
         async generate() {
-            const pair = await subtle.generateKey(algorithm, true, usages.flat());
+            const pair = await subtle.generateKey(algorithm, true, keyUsages.flat());
             const [pub, priv] = await Promise.all([
                 subtle.exportKey(formats[0], pair.publicKey),
                 subtle.exportKey(formats[1], pair.privateKey)
@@ -38,7 +45,7 @@ function webProvider(suite) {
             const value = await subtle.deriveBits(
                 { name: algorithm.name, public: publicKey },
                 await load(priv, 1),
-                suite === 'p384' ? 384 : 256
+                suite === suites.P384 ? 384 : 256
             );
             const bytes = new Uint8Array(value);
             if (!bytes.some(Boolean)) throw new Error('Invalid agreement');
@@ -60,4 +67,4 @@ function webProvider(suite) {
     };
 }
 
-module.exports = { webProvider, signing, agreement, suites };
+module.exports = { webProvider };
