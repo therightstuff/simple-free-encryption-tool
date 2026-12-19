@@ -1,4 +1,3 @@
-"use strict";
 (() => {
   var __defProp = Object.defineProperty;
   var __getOwnPropDesc = Object.getOwnPropertyDescriptor;
@@ -33,511 +32,92 @@
   };
   var __toCommonJS = (mod) => __copyProps(__defProp({}, "__esModule", { value: true }), mod);
 
-  // src/sealed-message.js
-  var require_sealed_message = __commonJS({
-    "src/sealed-message.js"(exports, module) {
-      var format = "sfet1";
-      var header = new TextEncoder().encode(format);
-      var nonceSize = 12;
-      var tagSize = 16;
-      async function generateKey({ extractable = false } = {}) {
-        if (typeof extractable !== "boolean") throw new TypeError("extractable must be a boolean");
-        return globalThis.crypto.subtle.generateKey({ name: "AES-GCM", length: 256 }, extractable, ["encrypt", "decrypt"]);
-      }
-      function checkKey(key) {
-        if (key?.algorithm?.name !== "AES-GCM" || key.algorithm.length !== 256) {
-          throw new TypeError("An AES-256-GCM CryptoKey is required");
-        }
-      }
-      function parameters(iv) {
-        return { name: "AES-GCM", iv, additionalData: header, tagLength: tagSize * 8 };
-      }
-      function encode(bytes) {
-        let binary = "";
-        for (let offset = 0; offset < bytes.length; offset += 8192) {
-          binary += String.fromCodePoint(...bytes.subarray(offset, offset + 8192));
-        }
-        return btoa(binary);
-      }
-      async function seal(key, plaintext) {
-        checkKey(key);
-        if (typeof plaintext !== "string") throw new TypeError("Plaintext must be a string");
-        if (/[\uD800-\uDFFF]/u.test(plaintext)) throw new TypeError("Plaintext contains an unpaired surrogate");
-        const nonce = globalThis.crypto.getRandomValues(new Uint8Array(nonceSize));
-        const encrypted = await globalThis.crypto.subtle.encrypt(parameters(nonce), key, new TextEncoder().encode(plaintext));
-        const payload = new Uint8Array(nonceSize + encrypted.byteLength);
-        payload.set(nonce);
-        payload.set(new Uint8Array(encrypted), nonceSize);
-        return format + "." + encode(payload);
-      }
-      function decodePayload(message) {
-        if (typeof message !== "string" || !message.startsWith(format + ".")) {
-          throw new Error("Unsupported sealed message format");
-        }
-        const encoded = message.slice(format.length + 1);
-        let binary;
-        try {
-          binary = atob(encoded);
-        } catch {
-          throw new Error("Invalid sealed message encoding");
-        }
-        if (binary.length < nonceSize + tagSize || btoa(binary) !== encoded) {
-          throw new Error("Invalid sealed message encoding");
-        }
-        return Uint8Array.from(binary, (char) => char.codePointAt(0));
-      }
-      function extractIv(message) {
-        return decodePayload(message).subarray(0, nonceSize);
-      }
-      function extractCiphertext(message) {
-        return decodePayload(message).subarray(nonceSize, -tagSize);
-      }
-      function extractTag(message) {
-        return decodePayload(message).subarray(-tagSize);
-      }
-      async function open(key, message) {
-        checkKey(key);
-        const payload = decodePayload(message);
-        const decrypted = await globalThis.crypto.subtle.decrypt(
-          parameters(payload.subarray(0, nonceSize)),
-          key,
-          payload.subarray(nonceSize)
-        );
-        return new TextDecoder("utf-8", { ignoreBOM: true }).decode(decrypted);
-      }
-      module.exports = { generateKey, seal, open, extractIv, extractCiphertext, extractTag };
+  // src/suites.js
+  var require_suites = __commonJS({
+    "src/suites.js"(exports, module) {
+      var suites = Object.freeze({
+        X25519: "x25519",
+        ED25519: "ed25519",
+        P256: "p256",
+        P384: "p384",
+        ECDSA_256: "ecdsa256",
+        ECDSA_384: "ecdsa384",
+        ML_KEM_768: "mlkem768",
+        ML_DSA_65: "mldsa65",
+        DUAL_1: "dual1",
+        XWING_10: "xwing10"
+      });
+      var dualComponents = Object.freeze([suites.ED25519, suites.ML_DSA_65]);
+      var signing = /* @__PURE__ */ new Set([...dualComponents, suites.ECDSA_256, suites.ECDSA_384, suites.DUAL_1]);
+      var agreement = /* @__PURE__ */ new Set([suites.P256, suites.P384, suites.X25519]);
+      var experimental = /* @__PURE__ */ new Set([suites.ML_KEM_768, suites.ML_DSA_65, suites.DUAL_1, suites.XWING_10]);
+      module.exports = { suites, dualComponents, signing, agreement, experimental };
     }
   });
 
-  // src/security.aes.js
-  var require_security_aes = __commonJS({
-    "src/security.aes.js"(exports, module) {
-      var INVALID_IV_ERROR = "Invalid iv, 32 hex digits or a legacy 16-character string required";
-      var INVALID_KEY_ERROR = "Invalid key, 32-character string required";
-      var INVALID_GCM_NONCE_ERROR = "Invalid nonce, 24 hex digits or a legacy 12-character string required";
-      var NULL_IV = "0000000000000000";
-      function randomHex(byteLength) {
-        const bytes = globalThis.crypto.getRandomValues(new Uint8Array(byteLength));
-        return Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
-      }
-      function parameterBytes(value, legacyLength) {
-        if (value.length === legacyLength) return new TextEncoder().encode(value);
-        return Uint8Array.from(value.match(/../g), (pair) => Number.parseInt(pair, 16));
-      }
-      var cbc = {
-        INVALID_IV_ERROR,
-        INVALID_KEY_ERROR,
-        NULL_IV,
-        algorithm: "AES-CBC",
-        encrypt: async function(key, message, iv) {
-          cbc.validateKey(key);
-          cbc.validateIv(iv);
-          if (message === null || message === void 0) {
-            throw new TypeError('The "data" argument must be a string');
-          }
-          const keyBytes = new TextEncoder().encode(key);
-          const ivBytes = parameterBytes(iv, 16);
-          const cryptoKey = await globalThis.crypto.subtle.importKey(
-            "raw",
-            keyBytes,
-            { name: "AES-CBC" },
-            false,
-            ["encrypt"]
-          );
-          const msgBytes = new TextEncoder().encode(message);
-          const encrypted = await globalThis.crypto.subtle.encrypt(
-            { name: "AES-CBC", iv: ivBytes },
-            cryptoKey,
-            msgBytes
-          );
-          return btoa(String.fromCodePoint(...new Uint8Array(encrypted)));
-        },
-        decrypt: async function(key, message, iv) {
-          if (!iv) {
-            console.warn("Legacy AES-CBC decryption without an IV uses a fixed IV. The security of this ciphertext is not guaranteed.");
-            iv = NULL_IV;
-          }
-          cbc.validateKey(key);
-          cbc.validateIv(iv);
-          const keyBytes = new TextEncoder().encode(key);
-          const ivBytes = parameterBytes(iv, 16);
-          const cryptoKey = await globalThis.crypto.subtle.importKey(
-            "raw",
-            keyBytes,
-            { name: "AES-CBC" },
-            false,
-            ["decrypt"]
-          );
-          let msgBytes;
-          try {
-            msgBytes = Uint8Array.from(atob(message), (c) => c.codePointAt(0));
-          } catch (err) {
-            throw new Error(err.message || "AES-CBC decryption failed (invalid ciphertext)");
-          }
-          const decrypted = await globalThis.crypto.subtle.decrypt(
-            { name: "AES-CBC", iv: ivBytes },
-            cryptoKey,
-            msgBytes
-          );
-          return new TextDecoder().decode(decrypted);
-        },
-        generateIv: function() {
-          return randomHex(16);
-        },
-        validateIv: function(iv) {
-          if (typeof iv !== "string" || iv.length !== 16 && !/^[0-9a-f]{32}$/i.test(iv)) {
-            throw new Error(cbc.INVALID_IV_ERROR);
-          }
-        },
-        validateKey: function(key) {
-          if (key?.length != 32) {
-            throw new Error(cbc.INVALID_KEY_ERROR);
-          }
-        }
-      };
-      var gcm = {
-        INVALID_KEY_ERROR,
-        INVALID_NONCE_ERROR: INVALID_GCM_NONCE_ERROR,
-        algorithm: "AES-GCM",
-        encrypt: async function(key, message, nonce) {
-          gcm.validateKey(key);
-          gcm.validateNonce(nonce);
-          if (message === null || message === void 0) {
-            throw new TypeError('The "data" argument must be a string');
-          }
-          const keyBytes = new TextEncoder().encode(key);
-          const nonceBytes = parameterBytes(nonce, 12);
-          const cryptoKey = await globalThis.crypto.subtle.importKey(
-            "raw",
-            keyBytes,
-            { name: "AES-GCM" },
-            false,
-            ["encrypt"]
-          );
-          const msgBytes = new TextEncoder().encode(message);
-          const encrypted = await globalThis.crypto.subtle.encrypt(
-            { name: "AES-GCM", iv: nonceBytes, tagLength: 128 },
-            cryptoKey,
-            msgBytes
-          );
-          return btoa(String.fromCodePoint(...new Uint8Array(encrypted)));
-        },
-        decrypt: async function(key, message, nonce) {
-          gcm.validateKey(key);
-          gcm.validateNonce(nonce);
-          const keyBytes = new TextEncoder().encode(key);
-          const nonceBytes = parameterBytes(nonce, 12);
-          const cryptoKey = await globalThis.crypto.subtle.importKey(
-            "raw",
-            keyBytes,
-            { name: "AES-GCM" },
-            false,
-            ["decrypt"]
-          );
-          let msgBytes;
-          try {
-            msgBytes = Uint8Array.from(atob(message), (c) => c.codePointAt(0));
-          } catch (err) {
-            throw new Error(err.message || "AES-GCM decryption failed (invalid ciphertext)");
-          }
-          try {
-            const decrypted = await globalThis.crypto.subtle.decrypt(
-              { name: "AES-GCM", iv: nonceBytes, tagLength: 128 },
-              cryptoKey,
-              msgBytes
-            );
-            return new TextDecoder().decode(decrypted);
-          } catch (err) {
-            throw new Error(err.message || "AES-GCM decryption failed (authentication error)");
-          }
-        },
-        generateNonce: function() {
-          return randomHex(12);
-        },
-        validateNonce: function(nonce) {
-          if (typeof nonce !== "string" || nonce.length !== 12 && !/^[0-9a-f]{24}$/i.test(nonce)) {
-            throw new Error(gcm.INVALID_NONCE_ERROR);
-          }
-        },
-        validateKey: function(key) {
-          if (key?.length != 32) {
-            throw new Error(gcm.INVALID_KEY_ERROR);
-          }
-        }
-      };
-      module.exports = { ...require_sealed_message(), cbc, gcm };
+  // src/native-crypto.js
+  var require_native_crypto = __commonJS({
+    "src/native-crypto.js"(exports, module) {
+      var algorithms = Object.freeze({
+        AES_GCM: "AES-GCM",
+        HMAC: "HMAC",
+        HKDF: "HKDF",
+        SHA_256: "SHA-256",
+        SHA_384: "SHA-384",
+        RSA_OAEP: "RSA-OAEP",
+        X25519: "X25519",
+        ED25519: "Ed25519",
+        ML_KEM_768: "ML-KEM-768",
+        ML_DSA_65: "ML-DSA-65",
+        ECDH: "ECDH",
+        ECDSA: "ECDSA"
+      });
+      var keyFormats = Object.freeze({
+        SPKI: "spki",
+        PKCS8: "pkcs8",
+        RAW: "raw",
+        PUBLIC: "raw-public",
+        SEED: "raw-seed",
+        DER: "der"
+      });
+      var usages = Object.freeze({
+        DERIVE_KEY: "deriveKey",
+        DERIVE_BITS: "deriveBits",
+        ENCAPSULATE_BITS: "encapsulateBits",
+        DECAPSULATE_BITS: "decapsulateBits"
+      });
+      module.exports = { algorithms, keyFormats, usages };
     }
   });
 
-  // node_modules/crypt/crypt.js
-  var require_crypt = __commonJS({
-    "node_modules/crypt/crypt.js"(exports, module) {
-      (function() {
-        var base64map = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/", crypt = {
-          // Bit-wise rotation left
-          rotl: function(n, b) {
-            return n << b | n >>> 32 - b;
-          },
-          // Bit-wise rotation right
-          rotr: function(n, b) {
-            return n << 32 - b | n >>> b;
-          },
-          // Swap big-endian to little-endian and vice versa
-          endian: function(n) {
-            if (n.constructor == Number) {
-              return crypt.rotl(n, 8) & 16711935 | crypt.rotl(n, 24) & 4278255360;
-            }
-            for (var i = 0; i < n.length; i++)
-              n[i] = crypt.endian(n[i]);
-            return n;
-          },
-          // Generate an array of any length of random bytes
-          randomBytes: function(n) {
-            for (var bytes = []; n > 0; n--)
-              bytes.push(Math.floor(Math.random() * 256));
-            return bytes;
-          },
-          // Convert a byte array to big-endian 32-bit words
-          bytesToWords: function(bytes) {
-            for (var words = [], i = 0, b = 0; i < bytes.length; i++, b += 8)
-              words[b >>> 5] |= bytes[i] << 24 - b % 32;
-            return words;
-          },
-          // Convert big-endian 32-bit words to a byte array
-          wordsToBytes: function(words) {
-            for (var bytes = [], b = 0; b < words.length * 32; b += 8)
-              bytes.push(words[b >>> 5] >>> 24 - b % 32 & 255);
-            return bytes;
-          },
-          // Convert a byte array to a hex string
-          bytesToHex: function(bytes) {
-            for (var hex = [], i = 0; i < bytes.length; i++) {
-              hex.push((bytes[i] >>> 4).toString(16));
-              hex.push((bytes[i] & 15).toString(16));
-            }
-            return hex.join("");
-          },
-          // Convert a hex string to a byte array
-          hexToBytes: function(hex) {
-            for (var bytes = [], c = 0; c < hex.length; c += 2)
-              bytes.push(parseInt(hex.substr(c, 2), 16));
-            return bytes;
-          },
-          // Convert a byte array to a base-64 string
-          bytesToBase64: function(bytes) {
-            for (var base64 = [], i = 0; i < bytes.length; i += 3) {
-              var triplet = bytes[i] << 16 | bytes[i + 1] << 8 | bytes[i + 2];
-              for (var j = 0; j < 4; j++)
-                if (i * 8 + j * 6 <= bytes.length * 8)
-                  base64.push(base64map.charAt(triplet >>> 6 * (3 - j) & 63));
-                else
-                  base64.push("=");
-            }
-            return base64.join("");
-          },
-          // Convert a base-64 string to a byte array
-          base64ToBytes: function(base64) {
-            base64 = base64.replace(/[^A-Z0-9+\/]/ig, "");
-            for (var bytes = [], i = 0, imod4 = 0; i < base64.length; imod4 = ++i % 4) {
-              if (imod4 == 0) continue;
-              bytes.push((base64map.indexOf(base64.charAt(i - 1)) & Math.pow(2, -2 * imod4 + 8) - 1) << imod4 * 2 | base64map.indexOf(base64.charAt(i)) >>> 6 - imod4 * 2);
-            }
-            return bytes;
-          }
-        };
-        module.exports = crypt;
-      })();
+  // src/operations.js
+  var require_operations = __commonJS({
+    "src/operations.js"(exports, module) {
+      module.exports = Object.freeze({
+        GENERATE_KEYS: "generateKeys",
+        SIGN: "sign",
+        VERIFY: "verify",
+        ENCRYPT: "encrypt",
+        DECRYPT: "decrypt",
+        DERIVE: "derive",
+        ENCAPSULATE: "encapsulate",
+        DECAPSULATE: "decapsulate"
+      });
     }
   });
 
-  // node_modules/charenc/charenc.js
-  var require_charenc = __commonJS({
-    "node_modules/charenc/charenc.js"(exports, module) {
-      var charenc = {
-        // UTF-8 encoding
-        utf8: {
-          // Convert a string to a byte array
-          stringToBytes: function(str) {
-            return charenc.bin.stringToBytes(unescape(encodeURIComponent(str)));
-          },
-          // Convert a byte array to a string
-          bytesToString: function(bytes) {
-            return decodeURIComponent(escape(charenc.bin.bytesToString(bytes)));
-          }
-        },
-        // Binary encoding
-        bin: {
-          // Convert a string to a byte array
-          stringToBytes: function(str) {
-            for (var bytes = [], i = 0; i < str.length; i++)
-              bytes.push(str.charCodeAt(i) & 255);
-            return bytes;
-          },
-          // Convert a byte array to a string
-          bytesToString: function(bytes) {
-            for (var str = [], i = 0; i < bytes.length; i++)
-              str.push(String.fromCharCode(bytes[i]));
-            return str.join("");
-          }
-        }
-      };
-      module.exports = charenc;
-    }
-  });
-
-  // node_modules/is-buffer/index.js
-  var require_is_buffer = __commonJS({
-    "node_modules/is-buffer/index.js"(exports, module) {
-      module.exports = function(obj) {
-        return obj != null && (isBuffer(obj) || isSlowBuffer(obj) || !!obj._isBuffer);
-      };
-      function isBuffer(obj) {
-        return !!obj.constructor && typeof obj.constructor.isBuffer === "function" && obj.constructor.isBuffer(obj);
-      }
-      function isSlowBuffer(obj) {
-        return typeof obj.readFloatLE === "function" && typeof obj.slice === "function" && isBuffer(obj.slice(0, 0));
-      }
-    }
-  });
-
-  // node_modules/md5/md5.js
-  var require_md5 = __commonJS({
-    "node_modules/md5/md5.js"(exports, module) {
-      (function() {
-        var crypt = require_crypt(), utf8 = require_charenc().utf8, isBuffer = require_is_buffer(), bin = require_charenc().bin, md52 = function(message, options) {
-          if (message.constructor == String)
-            if (options && options.encoding === "binary")
-              message = bin.stringToBytes(message);
-            else
-              message = utf8.stringToBytes(message);
-          else if (isBuffer(message))
-            message = Array.prototype.slice.call(message, 0);
-          else if (!Array.isArray(message) && message.constructor !== Uint8Array)
-            message = message.toString();
-          var m = crypt.bytesToWords(message), l = message.length * 8, a = 1732584193, b = -271733879, c = -1732584194, d = 271733878;
-          for (var i = 0; i < m.length; i++) {
-            m[i] = (m[i] << 8 | m[i] >>> 24) & 16711935 | (m[i] << 24 | m[i] >>> 8) & 4278255360;
-          }
-          m[l >>> 5] |= 128 << l % 32;
-          m[(l + 64 >>> 9 << 4) + 14] = l;
-          var FF = md52._ff, GG = md52._gg, HH = md52._hh, II = md52._ii;
-          for (var i = 0; i < m.length; i += 16) {
-            var aa = a, bb = b, cc = c, dd = d;
-            a = FF(a, b, c, d, m[i + 0], 7, -680876936);
-            d = FF(d, a, b, c, m[i + 1], 12, -389564586);
-            c = FF(c, d, a, b, m[i + 2], 17, 606105819);
-            b = FF(b, c, d, a, m[i + 3], 22, -1044525330);
-            a = FF(a, b, c, d, m[i + 4], 7, -176418897);
-            d = FF(d, a, b, c, m[i + 5], 12, 1200080426);
-            c = FF(c, d, a, b, m[i + 6], 17, -1473231341);
-            b = FF(b, c, d, a, m[i + 7], 22, -45705983);
-            a = FF(a, b, c, d, m[i + 8], 7, 1770035416);
-            d = FF(d, a, b, c, m[i + 9], 12, -1958414417);
-            c = FF(c, d, a, b, m[i + 10], 17, -42063);
-            b = FF(b, c, d, a, m[i + 11], 22, -1990404162);
-            a = FF(a, b, c, d, m[i + 12], 7, 1804603682);
-            d = FF(d, a, b, c, m[i + 13], 12, -40341101);
-            c = FF(c, d, a, b, m[i + 14], 17, -1502002290);
-            b = FF(b, c, d, a, m[i + 15], 22, 1236535329);
-            a = GG(a, b, c, d, m[i + 1], 5, -165796510);
-            d = GG(d, a, b, c, m[i + 6], 9, -1069501632);
-            c = GG(c, d, a, b, m[i + 11], 14, 643717713);
-            b = GG(b, c, d, a, m[i + 0], 20, -373897302);
-            a = GG(a, b, c, d, m[i + 5], 5, -701558691);
-            d = GG(d, a, b, c, m[i + 10], 9, 38016083);
-            c = GG(c, d, a, b, m[i + 15], 14, -660478335);
-            b = GG(b, c, d, a, m[i + 4], 20, -405537848);
-            a = GG(a, b, c, d, m[i + 9], 5, 568446438);
-            d = GG(d, a, b, c, m[i + 14], 9, -1019803690);
-            c = GG(c, d, a, b, m[i + 3], 14, -187363961);
-            b = GG(b, c, d, a, m[i + 8], 20, 1163531501);
-            a = GG(a, b, c, d, m[i + 13], 5, -1444681467);
-            d = GG(d, a, b, c, m[i + 2], 9, -51403784);
-            c = GG(c, d, a, b, m[i + 7], 14, 1735328473);
-            b = GG(b, c, d, a, m[i + 12], 20, -1926607734);
-            a = HH(a, b, c, d, m[i + 5], 4, -378558);
-            d = HH(d, a, b, c, m[i + 8], 11, -2022574463);
-            c = HH(c, d, a, b, m[i + 11], 16, 1839030562);
-            b = HH(b, c, d, a, m[i + 14], 23, -35309556);
-            a = HH(a, b, c, d, m[i + 1], 4, -1530992060);
-            d = HH(d, a, b, c, m[i + 4], 11, 1272893353);
-            c = HH(c, d, a, b, m[i + 7], 16, -155497632);
-            b = HH(b, c, d, a, m[i + 10], 23, -1094730640);
-            a = HH(a, b, c, d, m[i + 13], 4, 681279174);
-            d = HH(d, a, b, c, m[i + 0], 11, -358537222);
-            c = HH(c, d, a, b, m[i + 3], 16, -722521979);
-            b = HH(b, c, d, a, m[i + 6], 23, 76029189);
-            a = HH(a, b, c, d, m[i + 9], 4, -640364487);
-            d = HH(d, a, b, c, m[i + 12], 11, -421815835);
-            c = HH(c, d, a, b, m[i + 15], 16, 530742520);
-            b = HH(b, c, d, a, m[i + 2], 23, -995338651);
-            a = II(a, b, c, d, m[i + 0], 6, -198630844);
-            d = II(d, a, b, c, m[i + 7], 10, 1126891415);
-            c = II(c, d, a, b, m[i + 14], 15, -1416354905);
-            b = II(b, c, d, a, m[i + 5], 21, -57434055);
-            a = II(a, b, c, d, m[i + 12], 6, 1700485571);
-            d = II(d, a, b, c, m[i + 3], 10, -1894986606);
-            c = II(c, d, a, b, m[i + 10], 15, -1051523);
-            b = II(b, c, d, a, m[i + 1], 21, -2054922799);
-            a = II(a, b, c, d, m[i + 8], 6, 1873313359);
-            d = II(d, a, b, c, m[i + 15], 10, -30611744);
-            c = II(c, d, a, b, m[i + 6], 15, -1560198380);
-            b = II(b, c, d, a, m[i + 13], 21, 1309151649);
-            a = II(a, b, c, d, m[i + 4], 6, -145523070);
-            d = II(d, a, b, c, m[i + 11], 10, -1120210379);
-            c = II(c, d, a, b, m[i + 2], 15, 718787259);
-            b = II(b, c, d, a, m[i + 9], 21, -343485551);
-            a = a + aa >>> 0;
-            b = b + bb >>> 0;
-            c = c + cc >>> 0;
-            d = d + dd >>> 0;
-          }
-          return crypt.endian([a, b, c, d]);
-        };
-        md52._ff = function(a, b, c, d, x, s, t) {
-          var n = a + (b & c | ~b & d) + (x >>> 0) + t;
-          return (n << s | n >>> 32 - s) + b;
-        };
-        md52._gg = function(a, b, c, d, x, s, t) {
-          var n = a + (b & d | c & ~d) + (x >>> 0) + t;
-          return (n << s | n >>> 32 - s) + b;
-        };
-        md52._hh = function(a, b, c, d, x, s, t) {
-          var n = a + (b ^ c ^ d) + (x >>> 0) + t;
-          return (n << s | n >>> 32 - s) + b;
-        };
-        md52._ii = function(a, b, c, d, x, s, t) {
-          var n = a + (c ^ (b | ~d)) + (x >>> 0) + t;
-          return (n << s | n >>> 32 - s) + b;
-        };
-        md52._blocksize = 16;
-        md52._digestsize = 16;
-        module.exports = function(message, options) {
-          if (message === void 0 || message === null)
-            throw new Error("Illegal argument " + message);
-          var digestbytes = crypt.wordsToBytes(md52(message, options));
-          return options && options.asBytes ? digestbytes : options && options.asString ? bin.bytesToString(digestbytes) : crypt.bytesToHex(digestbytes);
-        };
-      })();
-    }
-  });
-
-  // src/security.md5.js
-  var require_security_md5 = __commonJS({
-    "src/security.md5.js"(exports, module) {
-      var md52 = require_md5();
-      var hash = function(message) {
-        if (message === void 0 || message === null) {
-          throw new TypeError("Illegal argument undefined");
-        }
-        return md52(String(message));
-      };
-      module.exports = {
-        hash: async function(message) {
-          return hash(message);
-        },
-        hashSync: hash
-      };
+  // node_modules/@noble/hashes/_u64.js
+  function setU64FromNum(view, byteOffset, n, isLE) {
+    const h = fromNumH(n);
+    const l = fromNumL(n);
+    view.setUint32(byteOffset, isLE ? l : h, isLE);
+    view.setUint32(byteOffset + 4, isLE ? h : l, isLE);
+  }
+  var fromNumH, fromNumL;
+  var init_u64 = __esm({
+    "node_modules/@noble/hashes/_u64.js"() {
+      fromNumH = (n) => n / 2 ** 32 | 0;
+      fromNumL = (n) => n >>> 0;
     }
   });
 
@@ -545,32 +125,44 @@
   function isBytes(a) {
     return a instanceof Uint8Array || ArrayBuffer.isView(a) && a.constructor.name === "Uint8Array" && "BYTES_PER_ELEMENT" in a && a.BYTES_PER_ELEMENT === 1;
   }
-  function abytes(value, length, title = "") {
-    const bytes = isBytes(value);
-    const len = value?.length;
-    const needsLen = length !== void 0;
-    if (!bytes || needsLen && len !== length) {
-      const prefix = title && `"${title}" `;
-      const ofLen = needsLen ? ` of length ${length}` : "";
-      const got = bytes ? `length=${len}` : `type=${typeof value}`;
-      const message = prefix + "expected Uint8Array" + ofLen + ", got " + got;
-      if (!bytes)
-        throw new TypeError(message);
-      throw new RangeError(message);
-    }
+  function anumber(n, title = "") {
+    if (typeof n !== "number")
+      throw new TypeError(atitle(title) + "expected number, got " + typeof n);
+    if (!Number.isSafeInteger(n) || n < 0)
+      throw new RangeError(atitle(title) + "expected integer >= 0, got " + n);
+    return n;
+  }
+  function abool(value, title = "") {
+    if (typeof value !== "boolean")
+      throw new TypeError(atitle(title) + "expected boolean, got type=" + typeof value);
     return value;
   }
+  function abytes(value, length, title = "") {
+    if (isBytes(value) && (length === void 0 || value.length === length))
+      return value;
+    if (length !== void 0)
+      anumber(length, "length");
+    const bytes = isBytes(value);
+    const ofLen = length !== void 0 ? ` of length ${length}` : "";
+    const got = bytes ? `length=${value.length}` : `type=${typeof value}`;
+    const message = atitle(title) + "expected Uint8Array" + ofLen + ", got " + got;
+    if (!bytes)
+      throw new TypeError(message);
+    throw new RangeError(message);
+  }
   function aexists(instance, checkFinished = true) {
+    if (checkFinished !== true && checkFinished !== false)
+      throw new TypeError('"checkFinished" expected boolean, got type=' + typeof checkFinished);
     if (instance.destroyed)
-      throw new Error("Hash instance has been destroyed");
+      throw new Error("hash was destroyed");
     if (checkFinished && instance.finished)
-      throw new Error("Hash#digest() has already been called");
+      throw new Error("digest() was already called");
   }
   function aoutput(out, instance) {
-    abytes(out, void 0, "digestInto() output");
+    abytes(out, void 0, "output");
     const min = instance.outputLen;
-    if (out.length < min) {
-      throw new RangeError('"digestInto() output" expected to be of length >=' + min);
+    if (!(out.length >= min)) {
+      throw new RangeError('"output" expected length >= ' + min);
     }
   }
   function clean(...arrays) {
@@ -581,25 +173,46 @@
   function createView(arr) {
     return new DataView(arr.buffer, arr.byteOffset, arr.byteLength);
   }
-  function rotr(word, shift) {
-    return word << 32 - shift | word >>> shift;
+  function _wrapShortHash(stateful, maxLen, direct, onlyDefaultOpts = false) {
+    const U8_PROTOTYPE = Uint8Array.prototype;
+    const GET_PROTOTYPE = Object.getPrototypeOf;
+    const IS_VIEW = ArrayBuffer.isView;
+    const HAS_OWN = Object.prototype.hasOwnProperty;
+    const GET_TAG = Object.getOwnPropertyDescriptor(GET_PROTOTYPE(U8_PROTOTYPE), Symbol.toStringTag).get;
+    const oneShot = (msg, opts) => (
+      // These intrinsic checks cannot invoke input-controlled code: Proxies fail isView before
+      // getPrototypeOf, while subclasses, Buffer, cross-realm views, and forged metadata stay on the
+      // stateful path. Passing all checks guarantees a plain Uint8Array, so abytes(msg) is skipped.
+      onlyDefaultOpts && opts !== void 0 || !IS_VIEW(msg) || GET_PROTOTYPE(msg) !== U8_PROTOTYPE || GET_TAG.call(msg) !== "Uint8Array" || HAS_OWN.call(msg, "length") || HAS_OWN.call(msg, "buffer") || HAS_OWN.call(msg, "byteOffset") || HAS_OWN.call(msg, "byteLength") || msg.length > maxLen ? stateful(msg, opts) : direct(msg, msg.length)
+    );
+    return Object.freeze(Object.assign(oneShot, stateful));
   }
-  function rotl(word, shift) {
-    return word << shift | word >>> 32 - shift >>> 0;
-  }
-  function createHasher(hashCons, info = {}) {
-    const hashC = (msg, opts) => hashCons(opts).update(msg).digest();
+  function _initHasher(hashC, hashCons, info) {
     const tmp = hashCons(void 0);
     hashC.outputLen = tmp.outputLen;
     hashC.blockLen = tmp.blockLen;
     hashC.canXOF = tmp.canXOF;
     hashC.create = (opts) => hashCons(opts);
-    Object.assign(hashC, info);
+    if (info)
+      Object.assign(hashC, info);
     return Object.freeze(hashC);
   }
-  var oidNist;
+  function _createHasher(hashCons, info) {
+    const hashC = (msg, opts) => {
+      const h = hashCons(opts);
+      try {
+        return h.update(msg).digest();
+      } catch (error) {
+        h.destroy();
+        throw error;
+      }
+    };
+    return _initHasher(hashC, hashCons, info);
+  }
+  var atitle, oidNist;
   var init_utils = __esm({
     "node_modules/@noble/hashes/utils.js"() {
+      atitle = (title) => title ? `"${title}" ` : "";
       oidNist = (suffix) => ({
         // Current NIST hashAlgs suffixes used here fit in one DER subidentifier octet.
         // Larger suffix values would need base-128 OID encoding and a different length byte.
@@ -609,15 +222,26 @@
   });
 
   // node_modules/@noble/hashes/_md.js
-  function Chi(a, b, c) {
-    return a & b ^ ~a & c;
-  }
-  function Maj(a, b, c) {
-    return a & b ^ a & c ^ b & c;
+  function _primeRoots(out, fn, check) {
+    let h = 0;
+    for (let p = 2, i = 0; i < out.length; p++) {
+      let d = 2;
+      while (p % d)
+        d++;
+      if (d === p) {
+        const w = fn(p) % 1 * 2 ** 32 | 0;
+        out[i++] = w;
+        h = (h << 5) - h + w | 0;
+      }
+    }
+    if (h !== check)
+      throw new Error("invalid SHA2 constants");
+    return out;
   }
   var HashMD, SHA256_IV, SHA224_IV, SHA384_IV, SHA512_IV;
   var init_md = __esm({
     "node_modules/@noble/hashes/_md.js"() {
+      init_u64();
       init_utils();
       HashMD = class {
         blockLen;
@@ -633,6 +257,10 @@
         pos = 0;
         destroyed = false;
         constructor(blockLen, outputLen, padOffset, isLE) {
+          anumber(blockLen, "blockLen");
+          anumber(outputLen, "outputLen");
+          anumber(padOffset, "padOffset");
+          abool(isLE, "isLE");
           this.blockLen = blockLen;
           this.outputLen = outputLen;
           this.padOffset = padOffset;
@@ -645,24 +273,36 @@
           abytes(data);
           const { view, buffer, blockLen } = this;
           const len = data.length;
+          let processed = false;
           for (let pos = 0; pos < len; ) {
             const take = Math.min(blockLen - this.pos, len - pos);
             if (take === blockLen) {
+              if (len - pos < 2 * blockLen && data.byteLength - pos >= blockLen) {
+                buffer.set(len === blockLen ? data : data.subarray(pos, pos + blockLen));
+                this.process(view, 0);
+                buffer.fill(0);
+                pos += blockLen;
+                processed = true;
+                continue;
+              }
               const dataView = createView(data);
               for (; blockLen <= len - pos; pos += blockLen)
                 this.process(dataView, pos);
+              processed = true;
               continue;
             }
-            buffer.set(data.subarray(pos, pos + take), this.pos);
+            buffer.set(pos === 0 && take === len ? data : data.subarray(pos, pos + take), this.pos);
             this.pos += take;
             pos += take;
             if (this.pos === blockLen) {
               this.process(view, 0);
               this.pos = 0;
+              processed = true;
             }
           }
           this.length += data.length;
-          this.roundClean();
+          if (processed)
+            this.roundClean();
           return this;
         }
         digestInto(out) {
@@ -672,25 +312,33 @@
           const { buffer, view, blockLen, isLE } = this;
           let { pos } = this;
           buffer[pos++] = 128;
-          clean(this.buffer.subarray(pos));
+          buffer.fill(0, pos);
           if (this.padOffset > blockLen - pos) {
             this.process(view, 0);
-            pos = 0;
+            buffer.fill(0);
           }
-          for (let i = pos; i < blockLen; i++)
-            buffer[i] = 0;
-          view.setBigUint64(blockLen - 8, BigInt(this.length * 8), isLE);
+          setU64FromNum(view, blockLen - 8, this.length * 8, isLE);
           this.process(view, 0);
-          const oview = createView(out);
+          this.roundClean();
           const len = this.outputLen;
-          if (len % 4)
-            throw new Error("_sha2: outputLen must be aligned to 32bit");
           const outLen = len / 4;
           const state = this.get();
-          if (outLen > state.length)
-            throw new Error("_sha2: outputLen bigger than state");
-          for (let i = 0; i < outLen; i++)
-            oview.setUint32(4 * i, state[i], isLE);
+          if (len % 4 || outLen > state.length)
+            throw new Error("invalid outputLen");
+          for (let i = 0, p = 0; i < outLen; i++, p += 4) {
+            const w = state[i];
+            if (isLE) {
+              out[p] = w;
+              out[p + 1] = w >>> 8;
+              out[p + 2] = w >>> 16;
+              out[p + 3] = w >>> 24;
+            } else {
+              out[p] = w >>> 24;
+              out[p + 1] = w >>> 16;
+              out[p + 2] = w >>> 8;
+              out[p + 3] = w;
+            }
+          }
         }
         digest() {
           const { buffer, outputLen } = this;
@@ -699,15 +347,13 @@
           this.destroy();
           return res;
         }
-        _cloneInto(to) {
-          to ||= new this.constructor();
-          to.set(...this.get());
-          const { blockLen, buffer, length, finished, destroyed, pos } = this;
+        _cloneIntoMeta(to) {
+          const { buffer, length, finished, destroyed, pos } = this;
           to.destroyed = destroyed;
           to.finished = finished;
           to.length = length;
           to.pos = pos;
-          if (length % blockLen)
+          if (pos)
             to.buffer.set(buffer);
           return to;
         }
@@ -715,16 +361,11 @@
           return this._cloneInto();
         }
       };
-      SHA256_IV = /* @__PURE__ */ Uint32Array.from([
-        1779033703,
-        3144134277,
-        1013904242,
-        2773480762,
-        1359893119,
-        2600822924,
-        528734635,
-        1541459225
-      ]);
+      SHA256_IV = /* @__PURE__ */ _primeRoots(
+        /* @__PURE__ */ new Uint32Array(8),
+        Math.sqrt,
+        -1516613119
+      );
       SHA224_IV = /* @__PURE__ */ Uint32Array.from([
         3238371032,
         914150663,
@@ -775,18 +416,1178 @@
   });
 
   // node_modules/@noble/hashes/legacy.js
-  function ripemd_f(group, x, y, z) {
-    if (group === 0)
-      return x ^ y ^ z;
-    if (group === 1)
-      return x & y | ~x & z;
-    if (group === 2)
-      return (x | ~y) ^ z;
-    if (group === 3)
-      return x & z | y & ~z;
-    return x ^ (y | ~z);
+  function setLittle32(out, pos, word) {
+    out[pos] = word;
+    out[pos + 1] = word >>> 8;
+    out[pos + 2] = word >>> 16;
+    out[pos + 3] = word >>> 24;
   }
-  var SHA1_IV, SHA1_W, _SHA1, sha1, p32, K, MD5_IV, MD5_W, _MD5, md5, Rho160, Id160, Pi160, idxLR, idxL, idxR, shifts160, shiftsL160, shiftsR160, Kl160, Kr160, BUF_160, _RIPEMD160, ripemd160;
+  function ripemd160Compress(S, W) {
+    let al = S[0], ar = al, bl = S[1], br = bl, cl = S[2], cr = cl, dl = S[3], dr = dl, el = S[4], er = el, x, t;
+    x = (al + W[0] | 0) + (bl ^ (cl ^ dl)) | 0;
+    t = (x << 11 | x >>> 21) + el | 0;
+    al = el;
+    el = dl;
+    dl = cl << 10 | cl >>> 22;
+    cl = bl;
+    bl = t;
+    x = ((ar + 1352829926 | 0) + W[5] | 0) + (br ^ (cr | ~dr)) | 0;
+    t = (x << 8 | x >>> 24) + er | 0;
+    ar = er;
+    er = dr;
+    dr = cr << 10 | cr >>> 22;
+    cr = br;
+    br = t;
+    x = (al + W[1] | 0) + (bl ^ (cl ^ dl)) | 0;
+    t = (x << 14 | x >>> 18) + el | 0;
+    al = el;
+    el = dl;
+    dl = cl << 10 | cl >>> 22;
+    cl = bl;
+    bl = t;
+    x = ((ar + 1352829926 | 0) + W[14] | 0) + (br ^ (cr | ~dr)) | 0;
+    t = (x << 9 | x >>> 23) + er | 0;
+    ar = er;
+    er = dr;
+    dr = cr << 10 | cr >>> 22;
+    cr = br;
+    br = t;
+    x = (al + W[2] | 0) + (bl ^ (cl ^ dl)) | 0;
+    t = (x << 15 | x >>> 17) + el | 0;
+    al = el;
+    el = dl;
+    dl = cl << 10 | cl >>> 22;
+    cl = bl;
+    bl = t;
+    x = ((ar + 1352829926 | 0) + W[7] | 0) + (br ^ (cr | ~dr)) | 0;
+    t = (x << 9 | x >>> 23) + er | 0;
+    ar = er;
+    er = dr;
+    dr = cr << 10 | cr >>> 22;
+    cr = br;
+    br = t;
+    x = (al + W[3] | 0) + (bl ^ (cl ^ dl)) | 0;
+    t = (x << 12 | x >>> 20) + el | 0;
+    al = el;
+    el = dl;
+    dl = cl << 10 | cl >>> 22;
+    cl = bl;
+    bl = t;
+    x = ((ar + 1352829926 | 0) + W[0] | 0) + (br ^ (cr | ~dr)) | 0;
+    t = (x << 11 | x >>> 21) + er | 0;
+    ar = er;
+    er = dr;
+    dr = cr << 10 | cr >>> 22;
+    cr = br;
+    br = t;
+    x = (al + W[4] | 0) + (bl ^ (cl ^ dl)) | 0;
+    t = (x << 5 | x >>> 27) + el | 0;
+    al = el;
+    el = dl;
+    dl = cl << 10 | cl >>> 22;
+    cl = bl;
+    bl = t;
+    x = ((ar + 1352829926 | 0) + W[9] | 0) + (br ^ (cr | ~dr)) | 0;
+    t = (x << 13 | x >>> 19) + er | 0;
+    ar = er;
+    er = dr;
+    dr = cr << 10 | cr >>> 22;
+    cr = br;
+    br = t;
+    x = (al + W[5] | 0) + (bl ^ (cl ^ dl)) | 0;
+    t = (x << 8 | x >>> 24) + el | 0;
+    al = el;
+    el = dl;
+    dl = cl << 10 | cl >>> 22;
+    cl = bl;
+    bl = t;
+    x = ((ar + 1352829926 | 0) + W[2] | 0) + (br ^ (cr | ~dr)) | 0;
+    t = (x << 15 | x >>> 17) + er | 0;
+    ar = er;
+    er = dr;
+    dr = cr << 10 | cr >>> 22;
+    cr = br;
+    br = t;
+    x = (al + W[6] | 0) + (bl ^ (cl ^ dl)) | 0;
+    t = (x << 7 | x >>> 25) + el | 0;
+    al = el;
+    el = dl;
+    dl = cl << 10 | cl >>> 22;
+    cl = bl;
+    bl = t;
+    x = ((ar + 1352829926 | 0) + W[11] | 0) + (br ^ (cr | ~dr)) | 0;
+    t = (x << 15 | x >>> 17) + er | 0;
+    ar = er;
+    er = dr;
+    dr = cr << 10 | cr >>> 22;
+    cr = br;
+    br = t;
+    x = (al + W[7] | 0) + (bl ^ (cl ^ dl)) | 0;
+    t = (x << 9 | x >>> 23) + el | 0;
+    al = el;
+    el = dl;
+    dl = cl << 10 | cl >>> 22;
+    cl = bl;
+    bl = t;
+    x = ((ar + 1352829926 | 0) + W[4] | 0) + (br ^ (cr | ~dr)) | 0;
+    t = (x << 5 | x >>> 27) + er | 0;
+    ar = er;
+    er = dr;
+    dr = cr << 10 | cr >>> 22;
+    cr = br;
+    br = t;
+    x = (al + W[8] | 0) + (bl ^ (cl ^ dl)) | 0;
+    t = (x << 11 | x >>> 21) + el | 0;
+    al = el;
+    el = dl;
+    dl = cl << 10 | cl >>> 22;
+    cl = bl;
+    bl = t;
+    x = ((ar + 1352829926 | 0) + W[13] | 0) + (br ^ (cr | ~dr)) | 0;
+    t = (x << 7 | x >>> 25) + er | 0;
+    ar = er;
+    er = dr;
+    dr = cr << 10 | cr >>> 22;
+    cr = br;
+    br = t;
+    x = (al + W[9] | 0) + (bl ^ (cl ^ dl)) | 0;
+    t = (x << 13 | x >>> 19) + el | 0;
+    al = el;
+    el = dl;
+    dl = cl << 10 | cl >>> 22;
+    cl = bl;
+    bl = t;
+    x = ((ar + 1352829926 | 0) + W[6] | 0) + (br ^ (cr | ~dr)) | 0;
+    t = (x << 7 | x >>> 25) + er | 0;
+    ar = er;
+    er = dr;
+    dr = cr << 10 | cr >>> 22;
+    cr = br;
+    br = t;
+    x = (al + W[10] | 0) + (bl ^ (cl ^ dl)) | 0;
+    t = (x << 14 | x >>> 18) + el | 0;
+    al = el;
+    el = dl;
+    dl = cl << 10 | cl >>> 22;
+    cl = bl;
+    bl = t;
+    x = ((ar + 1352829926 | 0) + W[15] | 0) + (br ^ (cr | ~dr)) | 0;
+    t = (x << 8 | x >>> 24) + er | 0;
+    ar = er;
+    er = dr;
+    dr = cr << 10 | cr >>> 22;
+    cr = br;
+    br = t;
+    x = (al + W[11] | 0) + (bl ^ (cl ^ dl)) | 0;
+    t = (x << 15 | x >>> 17) + el | 0;
+    al = el;
+    el = dl;
+    dl = cl << 10 | cl >>> 22;
+    cl = bl;
+    bl = t;
+    x = ((ar + 1352829926 | 0) + W[8] | 0) + (br ^ (cr | ~dr)) | 0;
+    t = (x << 11 | x >>> 21) + er | 0;
+    ar = er;
+    er = dr;
+    dr = cr << 10 | cr >>> 22;
+    cr = br;
+    br = t;
+    x = (al + W[12] | 0) + (bl ^ (cl ^ dl)) | 0;
+    t = (x << 6 | x >>> 26) + el | 0;
+    al = el;
+    el = dl;
+    dl = cl << 10 | cl >>> 22;
+    cl = bl;
+    bl = t;
+    x = ((ar + 1352829926 | 0) + W[1] | 0) + (br ^ (cr | ~dr)) | 0;
+    t = (x << 14 | x >>> 18) + er | 0;
+    ar = er;
+    er = dr;
+    dr = cr << 10 | cr >>> 22;
+    cr = br;
+    br = t;
+    x = (al + W[13] | 0) + (bl ^ (cl ^ dl)) | 0;
+    t = (x << 7 | x >>> 25) + el | 0;
+    al = el;
+    el = dl;
+    dl = cl << 10 | cl >>> 22;
+    cl = bl;
+    bl = t;
+    x = ((ar + 1352829926 | 0) + W[10] | 0) + (br ^ (cr | ~dr)) | 0;
+    t = (x << 14 | x >>> 18) + er | 0;
+    ar = er;
+    er = dr;
+    dr = cr << 10 | cr >>> 22;
+    cr = br;
+    br = t;
+    x = (al + W[14] | 0) + (bl ^ (cl ^ dl)) | 0;
+    t = (x << 9 | x >>> 23) + el | 0;
+    al = el;
+    el = dl;
+    dl = cl << 10 | cl >>> 22;
+    cl = bl;
+    bl = t;
+    x = ((ar + 1352829926 | 0) + W[3] | 0) + (br ^ (cr | ~dr)) | 0;
+    t = (x << 12 | x >>> 20) + er | 0;
+    ar = er;
+    er = dr;
+    dr = cr << 10 | cr >>> 22;
+    cr = br;
+    br = t;
+    x = (al + W[15] | 0) + (bl ^ (cl ^ dl)) | 0;
+    t = (x << 8 | x >>> 24) + el | 0;
+    al = el;
+    el = dl;
+    dl = cl << 10 | cl >>> 22;
+    cl = bl;
+    bl = t;
+    x = ((ar + 1352829926 | 0) + W[12] | 0) + (br ^ (cr | ~dr)) | 0;
+    t = (x << 6 | x >>> 26) + er | 0;
+    ar = er;
+    er = dr;
+    dr = cr << 10 | cr >>> 22;
+    cr = br;
+    br = t;
+    x = ((al + 1518500249 | 0) + W[7] | 0) + (dl ^ bl & (cl ^ dl)) | 0;
+    t = (x << 7 | x >>> 25) + el | 0;
+    al = el;
+    el = dl;
+    dl = cl << 10 | cl >>> 22;
+    cl = bl;
+    bl = t;
+    x = ((ar + 1548603684 | 0) + W[6] | 0) + (br & dr | cr & ~dr) | 0;
+    t = (x << 9 | x >>> 23) + er | 0;
+    ar = er;
+    er = dr;
+    dr = cr << 10 | cr >>> 22;
+    cr = br;
+    br = t;
+    x = ((al + 1518500249 | 0) + W[4] | 0) + (dl ^ bl & (cl ^ dl)) | 0;
+    t = (x << 6 | x >>> 26) + el | 0;
+    al = el;
+    el = dl;
+    dl = cl << 10 | cl >>> 22;
+    cl = bl;
+    bl = t;
+    x = ((ar + 1548603684 | 0) + W[11] | 0) + (br & dr | cr & ~dr) | 0;
+    t = (x << 13 | x >>> 19) + er | 0;
+    ar = er;
+    er = dr;
+    dr = cr << 10 | cr >>> 22;
+    cr = br;
+    br = t;
+    x = ((al + 1518500249 | 0) + W[13] | 0) + (dl ^ bl & (cl ^ dl)) | 0;
+    t = (x << 8 | x >>> 24) + el | 0;
+    al = el;
+    el = dl;
+    dl = cl << 10 | cl >>> 22;
+    cl = bl;
+    bl = t;
+    x = ((ar + 1548603684 | 0) + W[3] | 0) + (br & dr | cr & ~dr) | 0;
+    t = (x << 15 | x >>> 17) + er | 0;
+    ar = er;
+    er = dr;
+    dr = cr << 10 | cr >>> 22;
+    cr = br;
+    br = t;
+    x = ((al + 1518500249 | 0) + W[1] | 0) + (dl ^ bl & (cl ^ dl)) | 0;
+    t = (x << 13 | x >>> 19) + el | 0;
+    al = el;
+    el = dl;
+    dl = cl << 10 | cl >>> 22;
+    cl = bl;
+    bl = t;
+    x = ((ar + 1548603684 | 0) + W[7] | 0) + (br & dr | cr & ~dr) | 0;
+    t = (x << 7 | x >>> 25) + er | 0;
+    ar = er;
+    er = dr;
+    dr = cr << 10 | cr >>> 22;
+    cr = br;
+    br = t;
+    x = ((al + 1518500249 | 0) + W[10] | 0) + (dl ^ bl & (cl ^ dl)) | 0;
+    t = (x << 11 | x >>> 21) + el | 0;
+    al = el;
+    el = dl;
+    dl = cl << 10 | cl >>> 22;
+    cl = bl;
+    bl = t;
+    x = ((ar + 1548603684 | 0) + W[0] | 0) + (br & dr | cr & ~dr) | 0;
+    t = (x << 12 | x >>> 20) + er | 0;
+    ar = er;
+    er = dr;
+    dr = cr << 10 | cr >>> 22;
+    cr = br;
+    br = t;
+    x = ((al + 1518500249 | 0) + W[6] | 0) + (dl ^ bl & (cl ^ dl)) | 0;
+    t = (x << 9 | x >>> 23) + el | 0;
+    al = el;
+    el = dl;
+    dl = cl << 10 | cl >>> 22;
+    cl = bl;
+    bl = t;
+    x = ((ar + 1548603684 | 0) + W[13] | 0) + (br & dr | cr & ~dr) | 0;
+    t = (x << 8 | x >>> 24) + er | 0;
+    ar = er;
+    er = dr;
+    dr = cr << 10 | cr >>> 22;
+    cr = br;
+    br = t;
+    x = ((al + 1518500249 | 0) + W[15] | 0) + (dl ^ bl & (cl ^ dl)) | 0;
+    t = (x << 7 | x >>> 25) + el | 0;
+    al = el;
+    el = dl;
+    dl = cl << 10 | cl >>> 22;
+    cl = bl;
+    bl = t;
+    x = ((ar + 1548603684 | 0) + W[5] | 0) + (br & dr | cr & ~dr) | 0;
+    t = (x << 9 | x >>> 23) + er | 0;
+    ar = er;
+    er = dr;
+    dr = cr << 10 | cr >>> 22;
+    cr = br;
+    br = t;
+    x = ((al + 1518500249 | 0) + W[3] | 0) + (dl ^ bl & (cl ^ dl)) | 0;
+    t = (x << 15 | x >>> 17) + el | 0;
+    al = el;
+    el = dl;
+    dl = cl << 10 | cl >>> 22;
+    cl = bl;
+    bl = t;
+    x = ((ar + 1548603684 | 0) + W[10] | 0) + (br & dr | cr & ~dr) | 0;
+    t = (x << 11 | x >>> 21) + er | 0;
+    ar = er;
+    er = dr;
+    dr = cr << 10 | cr >>> 22;
+    cr = br;
+    br = t;
+    x = ((al + 1518500249 | 0) + W[12] | 0) + (dl ^ bl & (cl ^ dl)) | 0;
+    t = (x << 7 | x >>> 25) + el | 0;
+    al = el;
+    el = dl;
+    dl = cl << 10 | cl >>> 22;
+    cl = bl;
+    bl = t;
+    x = ((ar + 1548603684 | 0) + W[14] | 0) + (br & dr | cr & ~dr) | 0;
+    t = (x << 7 | x >>> 25) + er | 0;
+    ar = er;
+    er = dr;
+    dr = cr << 10 | cr >>> 22;
+    cr = br;
+    br = t;
+    x = ((al + 1518500249 | 0) + W[0] | 0) + (dl ^ bl & (cl ^ dl)) | 0;
+    t = (x << 12 | x >>> 20) + el | 0;
+    al = el;
+    el = dl;
+    dl = cl << 10 | cl >>> 22;
+    cl = bl;
+    bl = t;
+    x = ((ar + 1548603684 | 0) + W[15] | 0) + (br & dr | cr & ~dr) | 0;
+    t = (x << 7 | x >>> 25) + er | 0;
+    ar = er;
+    er = dr;
+    dr = cr << 10 | cr >>> 22;
+    cr = br;
+    br = t;
+    x = ((al + 1518500249 | 0) + W[9] | 0) + (dl ^ bl & (cl ^ dl)) | 0;
+    t = (x << 15 | x >>> 17) + el | 0;
+    al = el;
+    el = dl;
+    dl = cl << 10 | cl >>> 22;
+    cl = bl;
+    bl = t;
+    x = ((ar + 1548603684 | 0) + W[8] | 0) + (br & dr | cr & ~dr) | 0;
+    t = (x << 12 | x >>> 20) + er | 0;
+    ar = er;
+    er = dr;
+    dr = cr << 10 | cr >>> 22;
+    cr = br;
+    br = t;
+    x = ((al + 1518500249 | 0) + W[5] | 0) + (dl ^ bl & (cl ^ dl)) | 0;
+    t = (x << 9 | x >>> 23) + el | 0;
+    al = el;
+    el = dl;
+    dl = cl << 10 | cl >>> 22;
+    cl = bl;
+    bl = t;
+    x = ((ar + 1548603684 | 0) + W[12] | 0) + (br & dr | cr & ~dr) | 0;
+    t = (x << 7 | x >>> 25) + er | 0;
+    ar = er;
+    er = dr;
+    dr = cr << 10 | cr >>> 22;
+    cr = br;
+    br = t;
+    x = ((al + 1518500249 | 0) + W[2] | 0) + (dl ^ bl & (cl ^ dl)) | 0;
+    t = (x << 11 | x >>> 21) + el | 0;
+    al = el;
+    el = dl;
+    dl = cl << 10 | cl >>> 22;
+    cl = bl;
+    bl = t;
+    x = ((ar + 1548603684 | 0) + W[4] | 0) + (br & dr | cr & ~dr) | 0;
+    t = (x << 6 | x >>> 26) + er | 0;
+    ar = er;
+    er = dr;
+    dr = cr << 10 | cr >>> 22;
+    cr = br;
+    br = t;
+    x = ((al + 1518500249 | 0) + W[14] | 0) + (dl ^ bl & (cl ^ dl)) | 0;
+    t = (x << 7 | x >>> 25) + el | 0;
+    al = el;
+    el = dl;
+    dl = cl << 10 | cl >>> 22;
+    cl = bl;
+    bl = t;
+    x = ((ar + 1548603684 | 0) + W[9] | 0) + (br & dr | cr & ~dr) | 0;
+    t = (x << 15 | x >>> 17) + er | 0;
+    ar = er;
+    er = dr;
+    dr = cr << 10 | cr >>> 22;
+    cr = br;
+    br = t;
+    x = ((al + 1518500249 | 0) + W[11] | 0) + (dl ^ bl & (cl ^ dl)) | 0;
+    t = (x << 13 | x >>> 19) + el | 0;
+    al = el;
+    el = dl;
+    dl = cl << 10 | cl >>> 22;
+    cl = bl;
+    bl = t;
+    x = ((ar + 1548603684 | 0) + W[1] | 0) + (br & dr | cr & ~dr) | 0;
+    t = (x << 13 | x >>> 19) + er | 0;
+    ar = er;
+    er = dr;
+    dr = cr << 10 | cr >>> 22;
+    cr = br;
+    br = t;
+    x = ((al + 1518500249 | 0) + W[8] | 0) + (dl ^ bl & (cl ^ dl)) | 0;
+    t = (x << 12 | x >>> 20) + el | 0;
+    al = el;
+    el = dl;
+    dl = cl << 10 | cl >>> 22;
+    cl = bl;
+    bl = t;
+    x = ((ar + 1548603684 | 0) + W[2] | 0) + (br & dr | cr & ~dr) | 0;
+    t = (x << 11 | x >>> 21) + er | 0;
+    ar = er;
+    er = dr;
+    dr = cr << 10 | cr >>> 22;
+    cr = br;
+    br = t;
+    x = ((al + 1859775393 | 0) + W[3] | 0) + ((bl | ~cl) ^ dl) | 0;
+    t = (x << 11 | x >>> 21) + el | 0;
+    al = el;
+    el = dl;
+    dl = cl << 10 | cl >>> 22;
+    cl = bl;
+    bl = t;
+    x = ((ar + 1836072691 | 0) + W[15] | 0) + ((br | ~cr) ^ dr) | 0;
+    t = (x << 9 | x >>> 23) + er | 0;
+    ar = er;
+    er = dr;
+    dr = cr << 10 | cr >>> 22;
+    cr = br;
+    br = t;
+    x = ((al + 1859775393 | 0) + W[10] | 0) + ((bl | ~cl) ^ dl) | 0;
+    t = (x << 13 | x >>> 19) + el | 0;
+    al = el;
+    el = dl;
+    dl = cl << 10 | cl >>> 22;
+    cl = bl;
+    bl = t;
+    x = ((ar + 1836072691 | 0) + W[5] | 0) + ((br | ~cr) ^ dr) | 0;
+    t = (x << 7 | x >>> 25) + er | 0;
+    ar = er;
+    er = dr;
+    dr = cr << 10 | cr >>> 22;
+    cr = br;
+    br = t;
+    x = ((al + 1859775393 | 0) + W[14] | 0) + ((bl | ~cl) ^ dl) | 0;
+    t = (x << 6 | x >>> 26) + el | 0;
+    al = el;
+    el = dl;
+    dl = cl << 10 | cl >>> 22;
+    cl = bl;
+    bl = t;
+    x = ((ar + 1836072691 | 0) + W[1] | 0) + ((br | ~cr) ^ dr) | 0;
+    t = (x << 15 | x >>> 17) + er | 0;
+    ar = er;
+    er = dr;
+    dr = cr << 10 | cr >>> 22;
+    cr = br;
+    br = t;
+    x = ((al + 1859775393 | 0) + W[4] | 0) + ((bl | ~cl) ^ dl) | 0;
+    t = (x << 7 | x >>> 25) + el | 0;
+    al = el;
+    el = dl;
+    dl = cl << 10 | cl >>> 22;
+    cl = bl;
+    bl = t;
+    x = ((ar + 1836072691 | 0) + W[3] | 0) + ((br | ~cr) ^ dr) | 0;
+    t = (x << 11 | x >>> 21) + er | 0;
+    ar = er;
+    er = dr;
+    dr = cr << 10 | cr >>> 22;
+    cr = br;
+    br = t;
+    x = ((al + 1859775393 | 0) + W[9] | 0) + ((bl | ~cl) ^ dl) | 0;
+    t = (x << 14 | x >>> 18) + el | 0;
+    al = el;
+    el = dl;
+    dl = cl << 10 | cl >>> 22;
+    cl = bl;
+    bl = t;
+    x = ((ar + 1836072691 | 0) + W[7] | 0) + ((br | ~cr) ^ dr) | 0;
+    t = (x << 8 | x >>> 24) + er | 0;
+    ar = er;
+    er = dr;
+    dr = cr << 10 | cr >>> 22;
+    cr = br;
+    br = t;
+    x = ((al + 1859775393 | 0) + W[15] | 0) + ((bl | ~cl) ^ dl) | 0;
+    t = (x << 9 | x >>> 23) + el | 0;
+    al = el;
+    el = dl;
+    dl = cl << 10 | cl >>> 22;
+    cl = bl;
+    bl = t;
+    x = ((ar + 1836072691 | 0) + W[14] | 0) + ((br | ~cr) ^ dr) | 0;
+    t = (x << 6 | x >>> 26) + er | 0;
+    ar = er;
+    er = dr;
+    dr = cr << 10 | cr >>> 22;
+    cr = br;
+    br = t;
+    x = ((al + 1859775393 | 0) + W[8] | 0) + ((bl | ~cl) ^ dl) | 0;
+    t = (x << 13 | x >>> 19) + el | 0;
+    al = el;
+    el = dl;
+    dl = cl << 10 | cl >>> 22;
+    cl = bl;
+    bl = t;
+    x = ((ar + 1836072691 | 0) + W[6] | 0) + ((br | ~cr) ^ dr) | 0;
+    t = (x << 6 | x >>> 26) + er | 0;
+    ar = er;
+    er = dr;
+    dr = cr << 10 | cr >>> 22;
+    cr = br;
+    br = t;
+    x = ((al + 1859775393 | 0) + W[1] | 0) + ((bl | ~cl) ^ dl) | 0;
+    t = (x << 15 | x >>> 17) + el | 0;
+    al = el;
+    el = dl;
+    dl = cl << 10 | cl >>> 22;
+    cl = bl;
+    bl = t;
+    x = ((ar + 1836072691 | 0) + W[9] | 0) + ((br | ~cr) ^ dr) | 0;
+    t = (x << 14 | x >>> 18) + er | 0;
+    ar = er;
+    er = dr;
+    dr = cr << 10 | cr >>> 22;
+    cr = br;
+    br = t;
+    x = ((al + 1859775393 | 0) + W[2] | 0) + ((bl | ~cl) ^ dl) | 0;
+    t = (x << 14 | x >>> 18) + el | 0;
+    al = el;
+    el = dl;
+    dl = cl << 10 | cl >>> 22;
+    cl = bl;
+    bl = t;
+    x = ((ar + 1836072691 | 0) + W[11] | 0) + ((br | ~cr) ^ dr) | 0;
+    t = (x << 12 | x >>> 20) + er | 0;
+    ar = er;
+    er = dr;
+    dr = cr << 10 | cr >>> 22;
+    cr = br;
+    br = t;
+    x = ((al + 1859775393 | 0) + W[7] | 0) + ((bl | ~cl) ^ dl) | 0;
+    t = (x << 8 | x >>> 24) + el | 0;
+    al = el;
+    el = dl;
+    dl = cl << 10 | cl >>> 22;
+    cl = bl;
+    bl = t;
+    x = ((ar + 1836072691 | 0) + W[8] | 0) + ((br | ~cr) ^ dr) | 0;
+    t = (x << 13 | x >>> 19) + er | 0;
+    ar = er;
+    er = dr;
+    dr = cr << 10 | cr >>> 22;
+    cr = br;
+    br = t;
+    x = ((al + 1859775393 | 0) + W[0] | 0) + ((bl | ~cl) ^ dl) | 0;
+    t = (x << 13 | x >>> 19) + el | 0;
+    al = el;
+    el = dl;
+    dl = cl << 10 | cl >>> 22;
+    cl = bl;
+    bl = t;
+    x = ((ar + 1836072691 | 0) + W[12] | 0) + ((br | ~cr) ^ dr) | 0;
+    t = (x << 5 | x >>> 27) + er | 0;
+    ar = er;
+    er = dr;
+    dr = cr << 10 | cr >>> 22;
+    cr = br;
+    br = t;
+    x = ((al + 1859775393 | 0) + W[6] | 0) + ((bl | ~cl) ^ dl) | 0;
+    t = (x << 6 | x >>> 26) + el | 0;
+    al = el;
+    el = dl;
+    dl = cl << 10 | cl >>> 22;
+    cl = bl;
+    bl = t;
+    x = ((ar + 1836072691 | 0) + W[2] | 0) + ((br | ~cr) ^ dr) | 0;
+    t = (x << 14 | x >>> 18) + er | 0;
+    ar = er;
+    er = dr;
+    dr = cr << 10 | cr >>> 22;
+    cr = br;
+    br = t;
+    x = ((al + 1859775393 | 0) + W[13] | 0) + ((bl | ~cl) ^ dl) | 0;
+    t = (x << 5 | x >>> 27) + el | 0;
+    al = el;
+    el = dl;
+    dl = cl << 10 | cl >>> 22;
+    cl = bl;
+    bl = t;
+    x = ((ar + 1836072691 | 0) + W[10] | 0) + ((br | ~cr) ^ dr) | 0;
+    t = (x << 13 | x >>> 19) + er | 0;
+    ar = er;
+    er = dr;
+    dr = cr << 10 | cr >>> 22;
+    cr = br;
+    br = t;
+    x = ((al + 1859775393 | 0) + W[11] | 0) + ((bl | ~cl) ^ dl) | 0;
+    t = (x << 12 | x >>> 20) + el | 0;
+    al = el;
+    el = dl;
+    dl = cl << 10 | cl >>> 22;
+    cl = bl;
+    bl = t;
+    x = ((ar + 1836072691 | 0) + W[0] | 0) + ((br | ~cr) ^ dr) | 0;
+    t = (x << 13 | x >>> 19) + er | 0;
+    ar = er;
+    er = dr;
+    dr = cr << 10 | cr >>> 22;
+    cr = br;
+    br = t;
+    x = ((al + 1859775393 | 0) + W[5] | 0) + ((bl | ~cl) ^ dl) | 0;
+    t = (x << 7 | x >>> 25) + el | 0;
+    al = el;
+    el = dl;
+    dl = cl << 10 | cl >>> 22;
+    cl = bl;
+    bl = t;
+    x = ((ar + 1836072691 | 0) + W[4] | 0) + ((br | ~cr) ^ dr) | 0;
+    t = (x << 7 | x >>> 25) + er | 0;
+    ar = er;
+    er = dr;
+    dr = cr << 10 | cr >>> 22;
+    cr = br;
+    br = t;
+    x = ((al + 1859775393 | 0) + W[12] | 0) + ((bl | ~cl) ^ dl) | 0;
+    t = (x << 5 | x >>> 27) + el | 0;
+    al = el;
+    el = dl;
+    dl = cl << 10 | cl >>> 22;
+    cl = bl;
+    bl = t;
+    x = ((ar + 1836072691 | 0) + W[13] | 0) + ((br | ~cr) ^ dr) | 0;
+    t = (x << 5 | x >>> 27) + er | 0;
+    ar = er;
+    er = dr;
+    dr = cr << 10 | cr >>> 22;
+    cr = br;
+    br = t;
+    x = ((al + (2400959708 | 0) | 0) + W[1] | 0) + (bl & dl | cl & ~dl) | 0;
+    t = (x << 11 | x >>> 21) + el | 0;
+    al = el;
+    el = dl;
+    dl = cl << 10 | cl >>> 22;
+    cl = bl;
+    bl = t;
+    x = ((ar + 2053994217 | 0) + W[8] | 0) + (dr ^ br & (cr ^ dr)) | 0;
+    t = (x << 15 | x >>> 17) + er | 0;
+    ar = er;
+    er = dr;
+    dr = cr << 10 | cr >>> 22;
+    cr = br;
+    br = t;
+    x = ((al + (2400959708 | 0) | 0) + W[9] | 0) + (bl & dl | cl & ~dl) | 0;
+    t = (x << 12 | x >>> 20) + el | 0;
+    al = el;
+    el = dl;
+    dl = cl << 10 | cl >>> 22;
+    cl = bl;
+    bl = t;
+    x = ((ar + 2053994217 | 0) + W[6] | 0) + (dr ^ br & (cr ^ dr)) | 0;
+    t = (x << 5 | x >>> 27) + er | 0;
+    ar = er;
+    er = dr;
+    dr = cr << 10 | cr >>> 22;
+    cr = br;
+    br = t;
+    x = ((al + (2400959708 | 0) | 0) + W[11] | 0) + (bl & dl | cl & ~dl) | 0;
+    t = (x << 14 | x >>> 18) + el | 0;
+    al = el;
+    el = dl;
+    dl = cl << 10 | cl >>> 22;
+    cl = bl;
+    bl = t;
+    x = ((ar + 2053994217 | 0) + W[4] | 0) + (dr ^ br & (cr ^ dr)) | 0;
+    t = (x << 8 | x >>> 24) + er | 0;
+    ar = er;
+    er = dr;
+    dr = cr << 10 | cr >>> 22;
+    cr = br;
+    br = t;
+    x = ((al + (2400959708 | 0) | 0) + W[10] | 0) + (bl & dl | cl & ~dl) | 0;
+    t = (x << 15 | x >>> 17) + el | 0;
+    al = el;
+    el = dl;
+    dl = cl << 10 | cl >>> 22;
+    cl = bl;
+    bl = t;
+    x = ((ar + 2053994217 | 0) + W[1] | 0) + (dr ^ br & (cr ^ dr)) | 0;
+    t = (x << 11 | x >>> 21) + er | 0;
+    ar = er;
+    er = dr;
+    dr = cr << 10 | cr >>> 22;
+    cr = br;
+    br = t;
+    x = ((al + (2400959708 | 0) | 0) + W[0] | 0) + (bl & dl | cl & ~dl) | 0;
+    t = (x << 14 | x >>> 18) + el | 0;
+    al = el;
+    el = dl;
+    dl = cl << 10 | cl >>> 22;
+    cl = bl;
+    bl = t;
+    x = ((ar + 2053994217 | 0) + W[3] | 0) + (dr ^ br & (cr ^ dr)) | 0;
+    t = (x << 14 | x >>> 18) + er | 0;
+    ar = er;
+    er = dr;
+    dr = cr << 10 | cr >>> 22;
+    cr = br;
+    br = t;
+    x = ((al + (2400959708 | 0) | 0) + W[8] | 0) + (bl & dl | cl & ~dl) | 0;
+    t = (x << 15 | x >>> 17) + el | 0;
+    al = el;
+    el = dl;
+    dl = cl << 10 | cl >>> 22;
+    cl = bl;
+    bl = t;
+    x = ((ar + 2053994217 | 0) + W[11] | 0) + (dr ^ br & (cr ^ dr)) | 0;
+    t = (x << 14 | x >>> 18) + er | 0;
+    ar = er;
+    er = dr;
+    dr = cr << 10 | cr >>> 22;
+    cr = br;
+    br = t;
+    x = ((al + (2400959708 | 0) | 0) + W[12] | 0) + (bl & dl | cl & ~dl) | 0;
+    t = (x << 9 | x >>> 23) + el | 0;
+    al = el;
+    el = dl;
+    dl = cl << 10 | cl >>> 22;
+    cl = bl;
+    bl = t;
+    x = ((ar + 2053994217 | 0) + W[15] | 0) + (dr ^ br & (cr ^ dr)) | 0;
+    t = (x << 6 | x >>> 26) + er | 0;
+    ar = er;
+    er = dr;
+    dr = cr << 10 | cr >>> 22;
+    cr = br;
+    br = t;
+    x = ((al + (2400959708 | 0) | 0) + W[4] | 0) + (bl & dl | cl & ~dl) | 0;
+    t = (x << 8 | x >>> 24) + el | 0;
+    al = el;
+    el = dl;
+    dl = cl << 10 | cl >>> 22;
+    cl = bl;
+    bl = t;
+    x = ((ar + 2053994217 | 0) + W[0] | 0) + (dr ^ br & (cr ^ dr)) | 0;
+    t = (x << 14 | x >>> 18) + er | 0;
+    ar = er;
+    er = dr;
+    dr = cr << 10 | cr >>> 22;
+    cr = br;
+    br = t;
+    x = ((al + (2400959708 | 0) | 0) + W[13] | 0) + (bl & dl | cl & ~dl) | 0;
+    t = (x << 9 | x >>> 23) + el | 0;
+    al = el;
+    el = dl;
+    dl = cl << 10 | cl >>> 22;
+    cl = bl;
+    bl = t;
+    x = ((ar + 2053994217 | 0) + W[5] | 0) + (dr ^ br & (cr ^ dr)) | 0;
+    t = (x << 6 | x >>> 26) + er | 0;
+    ar = er;
+    er = dr;
+    dr = cr << 10 | cr >>> 22;
+    cr = br;
+    br = t;
+    x = ((al + (2400959708 | 0) | 0) + W[3] | 0) + (bl & dl | cl & ~dl) | 0;
+    t = (x << 14 | x >>> 18) + el | 0;
+    al = el;
+    el = dl;
+    dl = cl << 10 | cl >>> 22;
+    cl = bl;
+    bl = t;
+    x = ((ar + 2053994217 | 0) + W[12] | 0) + (dr ^ br & (cr ^ dr)) | 0;
+    t = (x << 9 | x >>> 23) + er | 0;
+    ar = er;
+    er = dr;
+    dr = cr << 10 | cr >>> 22;
+    cr = br;
+    br = t;
+    x = ((al + (2400959708 | 0) | 0) + W[7] | 0) + (bl & dl | cl & ~dl) | 0;
+    t = (x << 5 | x >>> 27) + el | 0;
+    al = el;
+    el = dl;
+    dl = cl << 10 | cl >>> 22;
+    cl = bl;
+    bl = t;
+    x = ((ar + 2053994217 | 0) + W[2] | 0) + (dr ^ br & (cr ^ dr)) | 0;
+    t = (x << 12 | x >>> 20) + er | 0;
+    ar = er;
+    er = dr;
+    dr = cr << 10 | cr >>> 22;
+    cr = br;
+    br = t;
+    x = ((al + (2400959708 | 0) | 0) + W[15] | 0) + (bl & dl | cl & ~dl) | 0;
+    t = (x << 6 | x >>> 26) + el | 0;
+    al = el;
+    el = dl;
+    dl = cl << 10 | cl >>> 22;
+    cl = bl;
+    bl = t;
+    x = ((ar + 2053994217 | 0) + W[13] | 0) + (dr ^ br & (cr ^ dr)) | 0;
+    t = (x << 9 | x >>> 23) + er | 0;
+    ar = er;
+    er = dr;
+    dr = cr << 10 | cr >>> 22;
+    cr = br;
+    br = t;
+    x = ((al + (2400959708 | 0) | 0) + W[14] | 0) + (bl & dl | cl & ~dl) | 0;
+    t = (x << 8 | x >>> 24) + el | 0;
+    al = el;
+    el = dl;
+    dl = cl << 10 | cl >>> 22;
+    cl = bl;
+    bl = t;
+    x = ((ar + 2053994217 | 0) + W[9] | 0) + (dr ^ br & (cr ^ dr)) | 0;
+    t = (x << 12 | x >>> 20) + er | 0;
+    ar = er;
+    er = dr;
+    dr = cr << 10 | cr >>> 22;
+    cr = br;
+    br = t;
+    x = ((al + (2400959708 | 0) | 0) + W[5] | 0) + (bl & dl | cl & ~dl) | 0;
+    t = (x << 6 | x >>> 26) + el | 0;
+    al = el;
+    el = dl;
+    dl = cl << 10 | cl >>> 22;
+    cl = bl;
+    bl = t;
+    x = ((ar + 2053994217 | 0) + W[7] | 0) + (dr ^ br & (cr ^ dr)) | 0;
+    t = (x << 5 | x >>> 27) + er | 0;
+    ar = er;
+    er = dr;
+    dr = cr << 10 | cr >>> 22;
+    cr = br;
+    br = t;
+    x = ((al + (2400959708 | 0) | 0) + W[6] | 0) + (bl & dl | cl & ~dl) | 0;
+    t = (x << 5 | x >>> 27) + el | 0;
+    al = el;
+    el = dl;
+    dl = cl << 10 | cl >>> 22;
+    cl = bl;
+    bl = t;
+    x = ((ar + 2053994217 | 0) + W[10] | 0) + (dr ^ br & (cr ^ dr)) | 0;
+    t = (x << 15 | x >>> 17) + er | 0;
+    ar = er;
+    er = dr;
+    dr = cr << 10 | cr >>> 22;
+    cr = br;
+    br = t;
+    x = ((al + (2400959708 | 0) | 0) + W[2] | 0) + (bl & dl | cl & ~dl) | 0;
+    t = (x << 12 | x >>> 20) + el | 0;
+    al = el;
+    el = dl;
+    dl = cl << 10 | cl >>> 22;
+    cl = bl;
+    bl = t;
+    x = ((ar + 2053994217 | 0) + W[14] | 0) + (dr ^ br & (cr ^ dr)) | 0;
+    t = (x << 8 | x >>> 24) + er | 0;
+    ar = er;
+    er = dr;
+    dr = cr << 10 | cr >>> 22;
+    cr = br;
+    br = t;
+    x = ((al + (2840853838 | 0) | 0) + W[4] | 0) + (bl ^ (cl | ~dl)) | 0;
+    t = (x << 9 | x >>> 23) + el | 0;
+    al = el;
+    el = dl;
+    dl = cl << 10 | cl >>> 22;
+    cl = bl;
+    bl = t;
+    x = (ar + W[12] | 0) + (br ^ (cr ^ dr)) | 0;
+    t = (x << 8 | x >>> 24) + er | 0;
+    ar = er;
+    er = dr;
+    dr = cr << 10 | cr >>> 22;
+    cr = br;
+    br = t;
+    x = ((al + (2840853838 | 0) | 0) + W[0] | 0) + (bl ^ (cl | ~dl)) | 0;
+    t = (x << 15 | x >>> 17) + el | 0;
+    al = el;
+    el = dl;
+    dl = cl << 10 | cl >>> 22;
+    cl = bl;
+    bl = t;
+    x = (ar + W[15] | 0) + (br ^ (cr ^ dr)) | 0;
+    t = (x << 5 | x >>> 27) + er | 0;
+    ar = er;
+    er = dr;
+    dr = cr << 10 | cr >>> 22;
+    cr = br;
+    br = t;
+    x = ((al + (2840853838 | 0) | 0) + W[5] | 0) + (bl ^ (cl | ~dl)) | 0;
+    t = (x << 5 | x >>> 27) + el | 0;
+    al = el;
+    el = dl;
+    dl = cl << 10 | cl >>> 22;
+    cl = bl;
+    bl = t;
+    x = (ar + W[10] | 0) + (br ^ (cr ^ dr)) | 0;
+    t = (x << 12 | x >>> 20) + er | 0;
+    ar = er;
+    er = dr;
+    dr = cr << 10 | cr >>> 22;
+    cr = br;
+    br = t;
+    x = ((al + (2840853838 | 0) | 0) + W[9] | 0) + (bl ^ (cl | ~dl)) | 0;
+    t = (x << 11 | x >>> 21) + el | 0;
+    al = el;
+    el = dl;
+    dl = cl << 10 | cl >>> 22;
+    cl = bl;
+    bl = t;
+    x = (ar + W[4] | 0) + (br ^ (cr ^ dr)) | 0;
+    t = (x << 9 | x >>> 23) + er | 0;
+    ar = er;
+    er = dr;
+    dr = cr << 10 | cr >>> 22;
+    cr = br;
+    br = t;
+    x = ((al + (2840853838 | 0) | 0) + W[7] | 0) + (bl ^ (cl | ~dl)) | 0;
+    t = (x << 6 | x >>> 26) + el | 0;
+    al = el;
+    el = dl;
+    dl = cl << 10 | cl >>> 22;
+    cl = bl;
+    bl = t;
+    x = (ar + W[1] | 0) + (br ^ (cr ^ dr)) | 0;
+    t = (x << 12 | x >>> 20) + er | 0;
+    ar = er;
+    er = dr;
+    dr = cr << 10 | cr >>> 22;
+    cr = br;
+    br = t;
+    x = ((al + (2840853838 | 0) | 0) + W[12] | 0) + (bl ^ (cl | ~dl)) | 0;
+    t = (x << 8 | x >>> 24) + el | 0;
+    al = el;
+    el = dl;
+    dl = cl << 10 | cl >>> 22;
+    cl = bl;
+    bl = t;
+    x = (ar + W[5] | 0) + (br ^ (cr ^ dr)) | 0;
+    t = (x << 5 | x >>> 27) + er | 0;
+    ar = er;
+    er = dr;
+    dr = cr << 10 | cr >>> 22;
+    cr = br;
+    br = t;
+    x = ((al + (2840853838 | 0) | 0) + W[2] | 0) + (bl ^ (cl | ~dl)) | 0;
+    t = (x << 13 | x >>> 19) + el | 0;
+    al = el;
+    el = dl;
+    dl = cl << 10 | cl >>> 22;
+    cl = bl;
+    bl = t;
+    x = (ar + W[8] | 0) + (br ^ (cr ^ dr)) | 0;
+    t = (x << 14 | x >>> 18) + er | 0;
+    ar = er;
+    er = dr;
+    dr = cr << 10 | cr >>> 22;
+    cr = br;
+    br = t;
+    x = ((al + (2840853838 | 0) | 0) + W[10] | 0) + (bl ^ (cl | ~dl)) | 0;
+    t = (x << 12 | x >>> 20) + el | 0;
+    al = el;
+    el = dl;
+    dl = cl << 10 | cl >>> 22;
+    cl = bl;
+    bl = t;
+    x = (ar + W[7] | 0) + (br ^ (cr ^ dr)) | 0;
+    t = (x << 6 | x >>> 26) + er | 0;
+    ar = er;
+    er = dr;
+    dr = cr << 10 | cr >>> 22;
+    cr = br;
+    br = t;
+    x = ((al + (2840853838 | 0) | 0) + W[14] | 0) + (bl ^ (cl | ~dl)) | 0;
+    t = (x << 5 | x >>> 27) + el | 0;
+    al = el;
+    el = dl;
+    dl = cl << 10 | cl >>> 22;
+    cl = bl;
+    bl = t;
+    x = (ar + W[6] | 0) + (br ^ (cr ^ dr)) | 0;
+    t = (x << 8 | x >>> 24) + er | 0;
+    ar = er;
+    er = dr;
+    dr = cr << 10 | cr >>> 22;
+    cr = br;
+    br = t;
+    x = ((al + (2840853838 | 0) | 0) + W[1] | 0) + (bl ^ (cl | ~dl)) | 0;
+    t = (x << 12 | x >>> 20) + el | 0;
+    al = el;
+    el = dl;
+    dl = cl << 10 | cl >>> 22;
+    cl = bl;
+    bl = t;
+    x = (ar + W[2] | 0) + (br ^ (cr ^ dr)) | 0;
+    t = (x << 13 | x >>> 19) + er | 0;
+    ar = er;
+    er = dr;
+    dr = cr << 10 | cr >>> 22;
+    cr = br;
+    br = t;
+    x = ((al + (2840853838 | 0) | 0) + W[3] | 0) + (bl ^ (cl | ~dl)) | 0;
+    t = (x << 13 | x >>> 19) + el | 0;
+    al = el;
+    el = dl;
+    dl = cl << 10 | cl >>> 22;
+    cl = bl;
+    bl = t;
+    x = (ar + W[13] | 0) + (br ^ (cr ^ dr)) | 0;
+    t = (x << 6 | x >>> 26) + er | 0;
+    ar = er;
+    er = dr;
+    dr = cr << 10 | cr >>> 22;
+    cr = br;
+    br = t;
+    x = ((al + (2840853838 | 0) | 0) + W[8] | 0) + (bl ^ (cl | ~dl)) | 0;
+    t = (x << 14 | x >>> 18) + el | 0;
+    al = el;
+    el = dl;
+    dl = cl << 10 | cl >>> 22;
+    cl = bl;
+    bl = t;
+    x = (ar + W[14] | 0) + (br ^ (cr ^ dr)) | 0;
+    t = (x << 5 | x >>> 27) + er | 0;
+    ar = er;
+    er = dr;
+    dr = cr << 10 | cr >>> 22;
+    cr = br;
+    br = t;
+    x = ((al + (2840853838 | 0) | 0) + W[11] | 0) + (bl ^ (cl | ~dl)) | 0;
+    t = (x << 11 | x >>> 21) + el | 0;
+    al = el;
+    el = dl;
+    dl = cl << 10 | cl >>> 22;
+    cl = bl;
+    bl = t;
+    x = (ar + W[0] | 0) + (br ^ (cr ^ dr)) | 0;
+    t = (x << 15 | x >>> 17) + er | 0;
+    ar = er;
+    er = dr;
+    dr = cr << 10 | cr >>> 22;
+    cr = br;
+    br = t;
+    x = ((al + (2840853838 | 0) | 0) + W[6] | 0) + (bl ^ (cl | ~dl)) | 0;
+    t = (x << 8 | x >>> 24) + el | 0;
+    al = el;
+    el = dl;
+    dl = cl << 10 | cl >>> 22;
+    cl = bl;
+    bl = t;
+    x = (ar + W[3] | 0) + (br ^ (cr ^ dr)) | 0;
+    t = (x << 13 | x >>> 19) + er | 0;
+    ar = er;
+    er = dr;
+    dr = cr << 10 | cr >>> 22;
+    cr = br;
+    br = t;
+    x = ((al + (2840853838 | 0) | 0) + W[15] | 0) + (bl ^ (cl | ~dl)) | 0;
+    t = (x << 5 | x >>> 27) + el | 0;
+    al = el;
+    el = dl;
+    dl = cl << 10 | cl >>> 22;
+    cl = bl;
+    bl = t;
+    x = (ar + W[9] | 0) + (br ^ (cr ^ dr)) | 0;
+    t = (x << 11 | x >>> 21) + er | 0;
+    ar = er;
+    er = dr;
+    dr = cr << 10 | cr >>> 22;
+    cr = br;
+    br = t;
+    x = ((al + (2840853838 | 0) | 0) + W[13] | 0) + (bl ^ (cl | ~dl)) | 0;
+    t = (x << 6 | x >>> 26) + el | 0;
+    al = el;
+    el = dl;
+    dl = cl << 10 | cl >>> 22;
+    cl = bl;
+    bl = t;
+    x = (ar + W[11] | 0) + (br ^ (cr ^ dr)) | 0;
+    t = (x << 11 | x >>> 21) + er | 0;
+    ar = er;
+    er = dr;
+    dr = cr << 10 | cr >>> 22;
+    cr = br;
+    br = t;
+    t = (S[1] + cl | 0) + dr | 0;
+    S[1] = (S[2] + dl | 0) + er | 0;
+    S[2] = (S[3] + el | 0) + ar | 0;
+    S[3] = (S[4] + al | 0) + br | 0;
+    S[4] = (S[0] + bl | 0) + cr | 0;
+    S[0] = t;
+  }
+  function ripemd160OneShotCore(input, len, W, S) {
+    let pos = 0;
+    for (; pos + 4 <= len; pos += 4)
+      W[pos >>> 2] = input[pos] | input[pos + 1] << 8 | input[pos + 2] << 16 | input[pos + 3] << 24;
+    let word = 0, shift = 0;
+    for (; pos < len; pos++, shift += 8)
+      word |= input[pos] << shift;
+    W[pos >>> 2] = word | 128 << shift;
+    const two = len > 55;
+    W[two ? 30 : 14] = len * 8;
+    S.set(RIPEMD160_IV);
+    ripemd160Compress(S, W);
+    if (two) {
+      for (let i = 0; i < 16; i++)
+        W[i] = W[i + 16];
+      ripemd160Compress(S, W);
+    }
+    const out = new Uint8Array(20);
+    for (let i = 0; i < 5; i++)
+      setLittle32(out, 4 * i, S[i]);
+    return out;
+  }
+  function ripemd160HashOneShot(input, len) {
+    try {
+      return ripemd160OneShotCore(input, len, RIPEMD160_ONE_SHOT_W, RIPEMD160_ONE_SHOT_S);
+    } finally {
+      const used = len > 55 ? 32 : 16;
+      for (let i = 0; i < used; i++)
+        RIPEMD160_ONE_SHOT_W[i] = 0;
+      for (let i = 0; i < 5; i++)
+        RIPEMD160_ONE_SHOT_S[i] = 0;
+    }
+  }
+  function ripemd160Wrap(stateful) {
+    return _wrapShortHash(stateful, 119, ripemd160HashOneShot);
+  }
+  var SHA1_IV, SHA1_W, _SHA1, sha1, p32, K, md5F, md5G, md5H, md5I, MD5_IV, MD5_W, _MD5, md5, BUF_160, RIPEMD160_ONE_SHOT_W, RIPEMD160_ONE_SHOT_S, RIPEMD160_IV, _RIPEMD160, ripemd160Stateful, ripemd160;
   var init_legacy = __esm({
     "node_modules/@noble/hashes/legacy.js"() {
       init_md();
@@ -798,7 +1599,7 @@
         271733878,
         3285377520
       ]);
-      SHA1_W = /* @__PURE__ */ new Uint32Array(80);
+      SHA1_W = /* @__PURE__ */ new Int32Array(/* @__PURE__ */ new ArrayBuffer(64));
       _SHA1 = class extends HashMD {
         A = SHA1_IV[0] | 0;
         B = SHA1_IV[1] | 0;
@@ -819,55 +1620,148 @@
           this.D = D | 0;
           this.E = E | 0;
         }
+        _cloneInto(to) {
+          (to ||= new this.constructor()).set(...this.get());
+          return this._cloneIntoMeta(to);
+        }
+        // BEGIN generated SHA-1 compression
+        // Generated by test/misc/unrolled-legacy.js from RFC 3174. Do not edit by hand.
+        // prettier-ignore
         process(view, offset) {
           for (let i = 0; i < 16; i++, offset += 4)
-            SHA1_W[i] = view.getUint32(offset, false);
-          for (let i = 16; i < 80; i++)
-            SHA1_W[i] = rotl(SHA1_W[i - 3] ^ SHA1_W[i - 8] ^ SHA1_W[i - 14] ^ SHA1_W[i - 16], 1);
+            SHA1_W[i] = view.getInt32(offset, false);
           let { A, B, C, D, E } = this;
-          for (let i = 0; i < 80; i++) {
-            let F, K2;
-            if (i < 20) {
-              F = Chi(B, C, D);
-              K2 = 1518500249;
-            } else if (i < 40) {
-              F = B ^ C ^ D;
-              K2 = 1859775393;
-            } else if (i < 60) {
-              F = Maj(B, C, D);
-              K2 = 2400959708;
-            } else {
-              F = B ^ C ^ D;
-              K2 = 3395469782;
-            }
-            const T = rotl(A, 5) + F + E + K2 + SHA1_W[i] | 0;
-            E = D;
-            D = C;
-            C = rotl(B, 30);
-            B = A;
-            A = T;
+          let x, W;
+          for (let i = 0; i < 15; i += 5) {
+            E = (((E + 1518500249 | 0) + SHA1_W[i] | 0) + (D ^ B & (C ^ D)) | 0) + (A << 5 | A >>> 27) | 0;
+            B = B << 30 | B >>> 2;
+            D = (((D + 1518500249 | 0) + SHA1_W[i + 1] | 0) + (C ^ A & (B ^ C)) | 0) + (E << 5 | E >>> 27) | 0;
+            A = A << 30 | A >>> 2;
+            C = (((C + 1518500249 | 0) + SHA1_W[i + 2] | 0) + (B ^ E & (A ^ B)) | 0) + (D << 5 | D >>> 27) | 0;
+            E = E << 30 | E >>> 2;
+            B = (((B + 1518500249 | 0) + SHA1_W[i + 3] | 0) + (A ^ D & (E ^ A)) | 0) + (C << 5 | C >>> 27) | 0;
+            D = D << 30 | D >>> 2;
+            A = (((A + 1518500249 | 0) + SHA1_W[i + 4] | 0) + (E ^ C & (D ^ E)) | 0) + (B << 5 | B >>> 27) | 0;
+            C = C << 30 | C >>> 2;
           }
-          A = A + this.A | 0;
-          B = B + this.B | 0;
-          C = C + this.C | 0;
-          D = D + this.D | 0;
-          E = E + this.E | 0;
-          this.set(A, B, C, D, E);
+          E = (((E + 1518500249 | 0) + SHA1_W[15] | 0) + (D ^ B & (C ^ D)) | 0) + (A << 5 | A >>> 27) | 0;
+          B = B << 30 | B >>> 2;
+          x = SHA1_W[13] ^ SHA1_W[8] ^ SHA1_W[2] ^ SHA1_W[0];
+          W = SHA1_W[0] = x << 1 | x >>> 31;
+          D = (((D + 1518500249 | 0) + W | 0) + (C ^ A & (B ^ C)) | 0) + (E << 5 | E >>> 27) | 0;
+          A = A << 30 | A >>> 2;
+          x = SHA1_W[14] ^ SHA1_W[9] ^ SHA1_W[3] ^ SHA1_W[1];
+          W = SHA1_W[1] = x << 1 | x >>> 31;
+          C = (((C + 1518500249 | 0) + W | 0) + (B ^ E & (A ^ B)) | 0) + (D << 5 | D >>> 27) | 0;
+          E = E << 30 | E >>> 2;
+          x = SHA1_W[15] ^ SHA1_W[10] ^ SHA1_W[4] ^ SHA1_W[2];
+          W = SHA1_W[2] = x << 1 | x >>> 31;
+          B = (((B + 1518500249 | 0) + W | 0) + (A ^ D & (E ^ A)) | 0) + (C << 5 | C >>> 27) | 0;
+          D = D << 30 | D >>> 2;
+          x = SHA1_W[0] ^ SHA1_W[11] ^ SHA1_W[5] ^ SHA1_W[3];
+          W = SHA1_W[3] = x << 1 | x >>> 31;
+          A = (((A + 1518500249 | 0) + W | 0) + (E ^ C & (D ^ E)) | 0) + (B << 5 | B >>> 27) | 0;
+          C = C << 30 | C >>> 2;
+          for (let i = 20; i < 40; i += 5) {
+            x = SHA1_W[i + 13 & 15] ^ SHA1_W[i + 8 & 15] ^ SHA1_W[i + 2 & 15] ^ SHA1_W[i & 15];
+            W = SHA1_W[i & 15] = x << 1 | x >>> 31;
+            E = (((E + 1859775393 | 0) + W | 0) + (B ^ (C ^ D)) | 0) + (A << 5 | A >>> 27) | 0;
+            B = B << 30 | B >>> 2;
+            x = SHA1_W[i + 14 & 15] ^ SHA1_W[i + 9 & 15] ^ SHA1_W[i + 3 & 15] ^ SHA1_W[i + 1 & 15];
+            W = SHA1_W[i + 1 & 15] = x << 1 | x >>> 31;
+            D = (((D + 1859775393 | 0) + W | 0) + (A ^ (B ^ C)) | 0) + (E << 5 | E >>> 27) | 0;
+            A = A << 30 | A >>> 2;
+            x = SHA1_W[i + 15 & 15] ^ SHA1_W[i + 10 & 15] ^ SHA1_W[i + 4 & 15] ^ SHA1_W[i + 2 & 15];
+            W = SHA1_W[i + 2 & 15] = x << 1 | x >>> 31;
+            C = (((C + 1859775393 | 0) + W | 0) + (E ^ (A ^ B)) | 0) + (D << 5 | D >>> 27) | 0;
+            E = E << 30 | E >>> 2;
+            x = SHA1_W[i & 15] ^ SHA1_W[i + 11 & 15] ^ SHA1_W[i + 5 & 15] ^ SHA1_W[i + 3 & 15];
+            W = SHA1_W[i + 3 & 15] = x << 1 | x >>> 31;
+            B = (((B + 1859775393 | 0) + W | 0) + (D ^ (E ^ A)) | 0) + (C << 5 | C >>> 27) | 0;
+            D = D << 30 | D >>> 2;
+            x = SHA1_W[i + 1 & 15] ^ SHA1_W[i + 12 & 15] ^ SHA1_W[i + 6 & 15] ^ SHA1_W[i + 4 & 15];
+            W = SHA1_W[i + 4 & 15] = x << 1 | x >>> 31;
+            A = (((A + 1859775393 | 0) + W | 0) + (C ^ (D ^ E)) | 0) + (B << 5 | B >>> 27) | 0;
+            C = C << 30 | C >>> 2;
+          }
+          for (let i = 40; i < 60; i += 5) {
+            x = SHA1_W[i + 13 & 15] ^ SHA1_W[i + 8 & 15] ^ SHA1_W[i + 2 & 15] ^ SHA1_W[i & 15];
+            W = SHA1_W[i & 15] = x << 1 | x >>> 31;
+            E = (((E + (2400959708 | 0) | 0) + W | 0) + (B & C | D & (B | C)) | 0) + (A << 5 | A >>> 27) | 0;
+            B = B << 30 | B >>> 2;
+            x = SHA1_W[i + 14 & 15] ^ SHA1_W[i + 9 & 15] ^ SHA1_W[i + 3 & 15] ^ SHA1_W[i + 1 & 15];
+            W = SHA1_W[i + 1 & 15] = x << 1 | x >>> 31;
+            D = (((D + (2400959708 | 0) | 0) + W | 0) + (A & B | C & (A | B)) | 0) + (E << 5 | E >>> 27) | 0;
+            A = A << 30 | A >>> 2;
+            x = SHA1_W[i + 15 & 15] ^ SHA1_W[i + 10 & 15] ^ SHA1_W[i + 4 & 15] ^ SHA1_W[i + 2 & 15];
+            W = SHA1_W[i + 2 & 15] = x << 1 | x >>> 31;
+            C = (((C + (2400959708 | 0) | 0) + W | 0) + (E & A | B & (E | A)) | 0) + (D << 5 | D >>> 27) | 0;
+            E = E << 30 | E >>> 2;
+            x = SHA1_W[i & 15] ^ SHA1_W[i + 11 & 15] ^ SHA1_W[i + 5 & 15] ^ SHA1_W[i + 3 & 15];
+            W = SHA1_W[i + 3 & 15] = x << 1 | x >>> 31;
+            B = (((B + (2400959708 | 0) | 0) + W | 0) + (D & E | A & (D | E)) | 0) + (C << 5 | C >>> 27) | 0;
+            D = D << 30 | D >>> 2;
+            x = SHA1_W[i + 1 & 15] ^ SHA1_W[i + 12 & 15] ^ SHA1_W[i + 6 & 15] ^ SHA1_W[i + 4 & 15];
+            W = SHA1_W[i + 4 & 15] = x << 1 | x >>> 31;
+            A = (((A + (2400959708 | 0) | 0) + W | 0) + (C & D | E & (C | D)) | 0) + (B << 5 | B >>> 27) | 0;
+            C = C << 30 | C >>> 2;
+          }
+          for (let i = 60; i < 80; i += 5) {
+            x = SHA1_W[i + 13 & 15] ^ SHA1_W[i + 8 & 15] ^ SHA1_W[i + 2 & 15] ^ SHA1_W[i & 15];
+            W = SHA1_W[i & 15] = x << 1 | x >>> 31;
+            E = (((E + (3395469782 | 0) | 0) + W | 0) + (B ^ (C ^ D)) | 0) + (A << 5 | A >>> 27) | 0;
+            B = B << 30 | B >>> 2;
+            x = SHA1_W[i + 14 & 15] ^ SHA1_W[i + 9 & 15] ^ SHA1_W[i + 3 & 15] ^ SHA1_W[i + 1 & 15];
+            W = SHA1_W[i + 1 & 15] = x << 1 | x >>> 31;
+            D = (((D + (3395469782 | 0) | 0) + W | 0) + (A ^ (B ^ C)) | 0) + (E << 5 | E >>> 27) | 0;
+            A = A << 30 | A >>> 2;
+            x = SHA1_W[i + 15 & 15] ^ SHA1_W[i + 10 & 15] ^ SHA1_W[i + 4 & 15] ^ SHA1_W[i + 2 & 15];
+            W = SHA1_W[i + 2 & 15] = x << 1 | x >>> 31;
+            C = (((C + (3395469782 | 0) | 0) + W | 0) + (E ^ (A ^ B)) | 0) + (D << 5 | D >>> 27) | 0;
+            E = E << 30 | E >>> 2;
+            x = SHA1_W[i & 15] ^ SHA1_W[i + 11 & 15] ^ SHA1_W[i + 5 & 15] ^ SHA1_W[i + 3 & 15];
+            W = SHA1_W[i + 3 & 15] = x << 1 | x >>> 31;
+            B = (((B + (3395469782 | 0) | 0) + W | 0) + (D ^ (E ^ A)) | 0) + (C << 5 | C >>> 27) | 0;
+            D = D << 30 | D >>> 2;
+            x = SHA1_W[i + 1 & 15] ^ SHA1_W[i + 12 & 15] ^ SHA1_W[i + 6 & 15] ^ SHA1_W[i + 4 & 15];
+            W = SHA1_W[i + 4 & 15] = x << 1 | x >>> 31;
+            A = (((A + (3395469782 | 0) | 0) + W | 0) + (C ^ (D ^ E)) | 0) + (B << 5 | B >>> 27) | 0;
+            C = C << 30 | C >>> 2;
+          }
+          this.set(A + this.A | 0, B + this.B | 0, C + this.C | 0, D + this.D | 0, E + this.E | 0);
         }
+        // END generated SHA-1 compression
         roundClean() {
-          clean(SHA1_W);
+          for (let i = 0; i < 16; i++)
+            SHA1_W[i] = 0;
         }
         destroy() {
           this.destroyed = true;
           this.set(0, 0, 0, 0, 0);
-          clean(this.buffer);
+          this.buffer.fill(0);
         }
       };
-      sha1 = /* @__PURE__ */ createHasher(() => new _SHA1());
+      sha1 = /* @__PURE__ */ _createHasher(() => new _SHA1());
       p32 = /* @__PURE__ */ Math.pow(2, 32);
-      K = /* @__PURE__ */ Array.from({ length: 64 }, (_, i) => Math.floor(p32 * Math.abs(Math.sin(i + 1))));
+      K = /* @__PURE__ */ Int32Array.from({ length: 64 }, (_, i) => Math.floor(p32 * Math.abs(Math.sin(i + 1))));
+      md5F = (a, b, c, d, x, s) => {
+        const F = (a + x | 0) + (d ^ b & (c ^ d)) | 0;
+        return b + (F << s | F >>> 32 - s) | 0;
+      };
+      md5G = (a, b, c, d, x, s) => {
+        const F = (a + x | 0) + (b & d ^ c & ~d) | 0;
+        return b + (F << s | F >>> 32 - s) | 0;
+      };
+      md5H = (a, b, c, d, x, s) => {
+        const F = (a + x | 0) + (b ^ (c ^ d)) | 0;
+        return b + (F << s | F >>> 32 - s) | 0;
+      };
+      md5I = (a, b, c, d, x, s) => {
+        const F = (a + x | 0) + (c ^ (b | ~d)) | 0;
+        return b + (F << s | F >>> 32 - s) | 0;
+      };
       MD5_IV = /* @__PURE__ */ SHA1_IV.slice(0, 4);
-      MD5_W = /* @__PURE__ */ new Uint32Array(16);
+      MD5_W = /* @__PURE__ */ new Int32Array(/* @__PURE__ */ new ArrayBuffer(64));
       _MD5 = class extends HashMD {
         A = MD5_IV[0] | 0;
         B = MD5_IV[1] | 0;
@@ -886,603 +1780,472 @@
           this.C = C | 0;
           this.D = D | 0;
         }
+        _cloneInto(to) {
+          (to ||= new this.constructor()).set(...this.get());
+          return this._cloneIntoMeta(to);
+        }
+        // BEGIN generated MD5 compression
+        // Generated by test/misc/unrolled-legacy.js from RFC 1321. Do not edit by hand.
+        // prettier-ignore
         process(view, offset) {
           for (let i = 0; i < 16; i++, offset += 4)
-            MD5_W[i] = view.getUint32(offset, true);
+            MD5_W[i] = view.getInt32(offset, true);
           let { A, B, C, D } = this;
-          for (let i = 0; i < 64; i++) {
-            let F, g, s;
-            if (i < 16) {
-              F = Chi(B, C, D);
-              g = i;
-              s = [7, 12, 17, 22];
-            } else if (i < 32) {
-              F = Chi(D, B, C);
-              g = (5 * i + 1) % 16;
-              s = [5, 9, 14, 20];
-            } else if (i < 48) {
-              F = B ^ C ^ D;
-              g = (3 * i + 5) % 16;
-              s = [4, 11, 16, 23];
-            } else {
-              F = C ^ (B | ~D);
-              g = 7 * i % 16;
-              s = [6, 10, 15, 21];
-            }
-            F = F + A + K[i] + MD5_W[g];
-            A = D;
-            D = C;
-            C = B;
-            B = B + rotl(F, s[i % 4]);
+          for (let i = 0; i < 16; i += 4) {
+            A = md5F(A, B, C, D, K[i] + MD5_W[i] | 0, 7);
+            D = md5F(D, A, B, C, K[i + 1] + MD5_W[i + 1] | 0, 12);
+            C = md5F(C, D, A, B, K[i + 2] + MD5_W[i + 2] | 0, 17);
+            B = md5F(B, C, D, A, K[i + 3] + MD5_W[i + 3] | 0, 22);
           }
-          A = A + this.A | 0;
-          B = B + this.B | 0;
-          C = C + this.C | 0;
-          D = D + this.D | 0;
-          this.set(A, B, C, D);
+          for (let i = 16; i < 32; i += 4) {
+            A = md5G(A, B, C, D, K[i] + MD5_W[5 * i + 1 & 15] | 0, 5);
+            D = md5G(D, A, B, C, K[i + 1] + MD5_W[5 * (i + 1) + 1 & 15] | 0, 9);
+            C = md5G(C, D, A, B, K[i + 2] + MD5_W[5 * (i + 2) + 1 & 15] | 0, 14);
+            B = md5G(B, C, D, A, K[i + 3] + MD5_W[5 * (i + 3) + 1 & 15] | 0, 20);
+          }
+          for (let i = 32; i < 48; i += 4) {
+            A = md5H(A, B, C, D, K[i] + MD5_W[3 * i + 5 & 15] | 0, 4);
+            D = md5H(D, A, B, C, K[i + 1] + MD5_W[3 * (i + 1) + 5 & 15] | 0, 11);
+            C = md5H(C, D, A, B, K[i + 2] + MD5_W[3 * (i + 2) + 5 & 15] | 0, 16);
+            B = md5H(B, C, D, A, K[i + 3] + MD5_W[3 * (i + 3) + 5 & 15] | 0, 23);
+          }
+          for (let i = 48; i < 64; i += 4) {
+            A = md5I(A, B, C, D, K[i] + MD5_W[7 * i & 15] | 0, 6);
+            D = md5I(D, A, B, C, K[i + 1] + MD5_W[7 * (i + 1) & 15] | 0, 10);
+            C = md5I(C, D, A, B, K[i + 2] + MD5_W[7 * (i + 2) & 15] | 0, 15);
+            B = md5I(B, C, D, A, K[i + 3] + MD5_W[7 * (i + 3) & 15] | 0, 21);
+          }
+          this.set(A + this.A | 0, B + this.B | 0, C + this.C | 0, D + this.D | 0);
         }
+        // END generated MD5 compression
         roundClean() {
-          clean(MD5_W);
+          for (let i = 0; i < 16; i++)
+            MD5_W[i] = 0;
         }
         destroy() {
           this.destroyed = true;
           this.set(0, 0, 0, 0);
-          clean(this.buffer);
+          this.buffer.fill(0);
         }
       };
-      md5 = /* @__PURE__ */ createHasher(() => new _MD5());
-      Rho160 = /* @__PURE__ */ Uint8Array.from([
-        7,
-        4,
-        13,
-        1,
-        10,
-        6,
-        15,
-        3,
-        12,
-        0,
-        9,
-        5,
-        2,
-        14,
-        11,
-        8
+      md5 = /* @__PURE__ */ _createHasher(() => new _MD5());
+      BUF_160 = /* @__PURE__ */ new Int32Array(/* @__PURE__ */ new ArrayBuffer(64));
+      RIPEMD160_ONE_SHOT_W = /* @__PURE__ */ new Int32Array(32);
+      RIPEMD160_ONE_SHOT_S = /* @__PURE__ */ new Int32Array(/* @__PURE__ */ new ArrayBuffer(20));
+      RIPEMD160_IV = /* @__PURE__ */ Int32Array.from([
+        1732584193,
+        4023233417,
+        2562383102,
+        271733878,
+        3285377520
       ]);
-      Id160 = /* @__PURE__ */ (() => Uint8Array.from(new Array(16).fill(0).map((_, i) => i)))();
-      Pi160 = /* @__PURE__ */ (() => Id160.map((i) => (9 * i + 5) % 16))();
-      idxLR = /* @__PURE__ */ (() => {
-        const L = [Id160];
-        const R = [Pi160];
-        const res = [L, R];
-        for (let i = 0; i < 4; i++)
-          for (let j of res)
-            j.push(j[i].map((k) => Rho160[k]));
-        return res;
-      })();
-      idxL = /* @__PURE__ */ (() => idxLR[0])();
-      idxR = /* @__PURE__ */ (() => idxLR[1])();
-      shifts160 = /* @__PURE__ */ [
-        [11, 14, 15, 12, 5, 8, 7, 9, 11, 13, 14, 15, 6, 7, 9, 8],
-        [12, 13, 11, 15, 6, 9, 9, 7, 12, 15, 11, 13, 7, 8, 7, 7],
-        [13, 15, 14, 11, 7, 7, 6, 8, 13, 14, 13, 12, 5, 5, 6, 9],
-        [14, 11, 12, 14, 8, 6, 5, 5, 15, 12, 15, 14, 9, 9, 8, 6],
-        [15, 12, 13, 13, 9, 5, 8, 6, 14, 11, 12, 11, 8, 6, 5, 5]
-      ].map((i) => Uint8Array.from(i));
-      shiftsL160 = /* @__PURE__ */ idxL.map((idx, i) => idx.map((j) => shifts160[i][j]));
-      shiftsR160 = /* @__PURE__ */ idxR.map((idx, i) => idx.map((j) => shifts160[i][j]));
-      Kl160 = /* @__PURE__ */ Uint32Array.from([
-        0,
-        1518500249,
-        1859775393,
-        2400959708,
-        2840853838
-      ]);
-      Kr160 = /* @__PURE__ */ Uint32Array.from([
-        1352829926,
-        1548603684,
-        1836072691,
-        2053994217,
-        0
-      ]);
-      BUF_160 = /* @__PURE__ */ new Uint32Array(16);
       _RIPEMD160 = class extends HashMD {
-        h0 = 1732584193 | 0;
-        h1 = 4023233417 | 0;
-        h2 = 2562383102 | 0;
-        h3 = 271733878 | 0;
-        h4 = 3285377520 | 0;
+        S = RIPEMD160_IV.slice();
         constructor() {
           super(64, 20, 8, true);
         }
         get() {
-          const { h0, h1, h2, h3, h4 } = this;
-          return [h0, h1, h2, h3, h4];
+          return this.S;
         }
-        set(h0, h1, h2, h3, h4) {
-          this.h0 = h0 | 0;
-          this.h1 = h1 | 0;
-          this.h2 = h2 | 0;
-          this.h3 = h3 | 0;
-          this.h4 = h4 | 0;
+        _cloneInto(to) {
+          (to ||= new this.constructor()).S.set(this.S);
+          return this._cloneIntoMeta(to);
         }
         process(view, offset) {
           for (let i = 0; i < 16; i++, offset += 4)
-            BUF_160[i] = view.getUint32(offset, true);
-          let al = this.h0 | 0, ar = al, bl = this.h1 | 0, br = bl, cl = this.h2 | 0, cr = cl, dl = this.h3 | 0, dr = dl, el = this.h4 | 0, er = el;
-          for (let group = 0; group < 5; group++) {
-            const rGroup = 4 - group;
-            const hbl = Kl160[group], hbr = Kr160[group];
-            const rl = idxL[group], rr = idxR[group];
-            const sl = shiftsL160[group], sr = shiftsR160[group];
-            for (let i = 0; i < 16; i++) {
-              const tl = rotl(al + ripemd_f(group, bl, cl, dl) + BUF_160[rl[i]] + hbl, sl[i]) + el | 0;
-              al = el, el = dl, dl = rotl(cl, 10) | 0, cl = bl, bl = tl;
-            }
-            for (let i = 0; i < 16; i++) {
-              const tr = rotl(ar + ripemd_f(rGroup, br, cr, dr) + BUF_160[rr[i]] + hbr, sr[i]) + er | 0;
-              ar = er, er = dr, dr = rotl(cr, 10) | 0, cr = br, br = tr;
-            }
-          }
-          this.set(this.h1 + cl + dr | 0, this.h2 + dl + er | 0, this.h3 + el + ar | 0, this.h4 + al + br | 0, this.h0 + bl + cr | 0);
+            BUF_160[i] = view.getInt32(offset, true);
+          ripemd160Compress(this.S, BUF_160);
         }
         roundClean() {
-          clean(BUF_160);
+          for (let i = 0; i < 16; i++)
+            BUF_160[i] = 0;
         }
         destroy() {
           this.destroyed = true;
-          clean(this.buffer);
-          this.set(0, 0, 0, 0, 0);
+          this.buffer.fill(0);
+          for (let i = 0; i < 5; i++)
+            this.S[i] = 0;
         }
       };
-      ripemd160 = /* @__PURE__ */ createHasher(() => new _RIPEMD160());
-    }
-  });
-
-  // node_modules/@noble/hashes/_u64.js
-  function fromBig(n, le = false) {
-    if (le)
-      return { h: Number(n & U32_MASK64), l: Number(n >> _32n & U32_MASK64) };
-    return { h: Number(n >> _32n & U32_MASK64) | 0, l: Number(n & U32_MASK64) | 0 };
-  }
-  function split(lst, le = false) {
-    const len = lst.length;
-    let Ah = new Uint32Array(len);
-    let Al = new Uint32Array(len);
-    for (let i = 0; i < len; i++) {
-      const { h, l } = fromBig(lst[i], le);
-      [Ah[i], Al[i]] = [h, l];
-    }
-    return [Ah, Al];
-  }
-  function add(Ah, Al, Bh, Bl) {
-    const l = (Al >>> 0) + (Bl >>> 0);
-    return { h: Ah + Bh + (l / 2 ** 32 | 0) | 0, l: l | 0 };
-  }
-  var U32_MASK64, _32n, shrSH, shrSL, rotrSH, rotrSL, rotrBH, rotrBL, add3L, add3H, add4L, add4H, add5L, add5H;
-  var init_u64 = __esm({
-    "node_modules/@noble/hashes/_u64.js"() {
-      U32_MASK64 = /* @__PURE__ */ BigInt(2 ** 32 - 1);
-      _32n = /* @__PURE__ */ BigInt(32);
-      shrSH = (h, _l, s) => h >>> s;
-      shrSL = (h, l, s) => h << 32 - s | l >>> s;
-      rotrSH = (h, l, s) => h >>> s | l << 32 - s;
-      rotrSL = (h, l, s) => h << 32 - s | l >>> s;
-      rotrBH = (h, l, s) => h << 64 - s | l >>> s - 32;
-      rotrBL = (h, l, s) => h >>> s - 32 | l << 64 - s;
-      add3L = (Al, Bl, Cl) => (Al >>> 0) + (Bl >>> 0) + (Cl >>> 0);
-      add3H = (low, Ah, Bh, Ch) => Ah + Bh + Ch + (low / 2 ** 32 | 0) | 0;
-      add4L = (Al, Bl, Cl, Dl) => (Al >>> 0) + (Bl >>> 0) + (Cl >>> 0) + (Dl >>> 0);
-      add4H = (low, Ah, Bh, Ch, Dh) => Ah + Bh + Ch + Dh + (low / 2 ** 32 | 0) | 0;
-      add5L = (Al, Bl, Cl, Dl, El) => (Al >>> 0) + (Bl >>> 0) + (Cl >>> 0) + (Dl >>> 0) + (El >>> 0);
-      add5H = (low, Ah, Bh, Ch, Dh, Eh) => Ah + Bh + Ch + Dh + Eh + (low / 2 ** 32 | 0) | 0;
+      ripemd160Stateful = /* @__PURE__ */ _createHasher(() => new _RIPEMD160());
+      ripemd160 = /* @__PURE__ */ ripemd160Wrap(ripemd160Stateful);
     }
   });
 
   // node_modules/@noble/hashes/sha2.js
-  var SHA256_K, SHA256_W, SHA2_32B, _SHA256, _SHA224, K512, SHA512_Kh, SHA512_Kl, SHA512_W_H, SHA512_W_L, SHA2_64B, _SHA512, _SHA384, sha256, sha224, sha512, sha384;
+  function setBig32(out, pos, word) {
+    out[pos] = word >>> 24;
+    out[pos + 1] = word >>> 16;
+    out[pos + 2] = word >>> 8;
+    out[pos + 3] = word;
+  }
+  function sha256Compress(S, W) {
+    let A = S[0], B = S[1], C = S[2], D = S[3], E = S[4], F = S[5], G = S[6], H = S[7];
+    let T1 = 0, T2 = 0;
+    for (let i = 0; i < 64; i += 2) {
+      const j = i & 15;
+      let w0 = W[j];
+      if (i >= 16) {
+        const W15 = W[j + 1 & 15], W2 = W[j + 14 & 15];
+        w0 = (w0 + ((W15 >>> 7 | W15 << 25) ^ (W15 >>> 18 | W15 << 14) ^ W15 >>> 3) | 0) + (W[j + 9 & 15] + ((W2 >>> 17 | W2 << 15) ^ (W2 >>> 19 | W2 << 13) ^ W2 >>> 10) | 0) | 0;
+        W[j] = w0;
+      }
+      T1 = ((H + SHA256_K[i] | 0) + w0 | 0) + (G ^ E & (F ^ G)) | 0;
+      T1 = T1 + ((E >>> 6 | E << 26) ^ (E >>> 11 | E << 21) ^ (E >>> 25 | E << 7)) | 0;
+      T2 = ((A >>> 2 | A << 30) ^ (A >>> 13 | A << 19) ^ (A >>> 22 | A << 10)) + (A & B ^ C & (A ^ B)) | 0;
+      H = G;
+      G = F;
+      F = E;
+      E = D + T1 | 0;
+      D = C;
+      C = B;
+      B = A;
+      A = T1 + T2 | 0;
+      const j1 = i + 1 & 15;
+      let w1 = W[j1];
+      if (i >= 16) {
+        const W15 = W[j1 + 1 & 15], W2 = W[j1 + 14 & 15];
+        w1 = (w1 + ((W15 >>> 7 | W15 << 25) ^ (W15 >>> 18 | W15 << 14) ^ W15 >>> 3) | 0) + (W[j1 + 9 & 15] + ((W2 >>> 17 | W2 << 15) ^ (W2 >>> 19 | W2 << 13) ^ W2 >>> 10) | 0) | 0;
+        W[j1] = w1;
+      }
+      T1 = ((H + SHA256_K[i + 1] | 0) + w1 | 0) + (G ^ E & (F ^ G)) | 0;
+      T1 = T1 + ((E >>> 6 | E << 26) ^ (E >>> 11 | E << 21) ^ (E >>> 25 | E << 7)) | 0;
+      T2 = ((A >>> 2 | A << 30) ^ (A >>> 13 | A << 19) ^ (A >>> 22 | A << 10)) + (A & B ^ C & (A ^ B)) | 0;
+      H = G;
+      G = F;
+      F = E;
+      E = D + T1 | 0;
+      D = C;
+      C = B;
+      B = A;
+      A = T1 + T2 | 0;
+    }
+    S[0] = A + S[0] | 0;
+    S[1] = B + S[1] | 0;
+    S[2] = C + S[2] | 0;
+    S[3] = D + S[3] | 0;
+    S[4] = E + S[4] | 0;
+    S[5] = F + S[5] | 0;
+    S[6] = G + S[6] | 0;
+    S[7] = H + S[7] | 0;
+  }
+  function sha256OneShotCore(input, len, IV, outputLen, W, S) {
+    S.set(IV);
+    for (let start = 0; ; start += 64) {
+      const blockLen = Math.min(64, Math.max(0, len - start));
+      let pos = 0;
+      for (; pos + 4 <= blockLen; pos += 4) {
+        const offset = start + pos;
+        W[pos >>> 2] = input[offset] << 24 | input[offset + 1] << 16 | input[offset + 2] << 8 | input[offset + 3];
+      }
+      for (let i = pos >>> 2; i < 16; i++)
+        W[i] = 0;
+      let word = 0;
+      let shift = 24;
+      for (; pos < blockLen; pos++, shift -= 8)
+        word |= input[start + pos] << shift;
+      if (len >= start && blockLen < 64)
+        W[pos >>> 2] = word | 128 << shift;
+      const last = len - start < 56;
+      if (last)
+        W[15] = len * 8;
+      sha256Compress(S, W);
+      if (last)
+        break;
+    }
+    const out = new Uint8Array(outputLen);
+    for (let pos = 0; pos < outputLen; pos += 4)
+      setBig32(out, pos, S[pos >>> 2]);
+    return out;
+  }
+  function sha256HashOneShot(input, len, IV, outputLen) {
+    const shared = !sha256OneShotBusy;
+    const W = shared ? SHA256_W : new Int32Array(16);
+    const S = shared ? SHA256_S : new Int32Array(8);
+    if (shared)
+      sha256OneShotBusy = true;
+    try {
+      return sha256OneShotCore(input, len, IV, outputLen, W, S);
+    } finally {
+      for (let i = 0; i < 16; i++)
+        W[i] = 0;
+      for (let i = 0; i < 8; i++)
+        S[i] = 0;
+      if (shared)
+        sha256OneShotBusy = false;
+    }
+  }
+  function sha256Wrap(stateful, IV) {
+    const outputLen = stateful.outputLen;
+    return _wrapShortHash(stateful, 119, (input, len) => sha256HashOneShot(input, len, IV, outputLen));
+  }
+  function sha512Compress(S, Wh, Wl) {
+    let Ah = S[0] | 0;
+    let Al = S[1] | 0;
+    let Bh = S[2] | 0;
+    let Bl = S[3] | 0;
+    let Ch = S[4] | 0;
+    let Cl = S[5] | 0;
+    let Dh = S[6] | 0;
+    let Dl = S[7] | 0;
+    let Eh = S[8] | 0;
+    let El = S[9] | 0;
+    let Fh = S[10] | 0;
+    let Fl = S[11] | 0;
+    let Gh = S[12] | 0;
+    let Gl = S[13] | 0;
+    let Hh = S[14] | 0;
+    let Hl = S[15] | 0;
+    for (let i = 0; i < 80; i++) {
+      const j = i & 15;
+      if (i >= 16) {
+        const xh = Wh[j + 1 & 15];
+        const xl = Wl[j + 1 & 15];
+        const yh = Wh[j + 14 & 15];
+        const yl = Wl[j + 14 & 15];
+        const s0h = xh >>> 1 ^ xl << 31 ^ xh >>> 8 ^ xl << 24 ^ xh >>> 7;
+        const s0l = xh << 31 ^ xl >>> 1 ^ xh << 24 ^ xl >>> 8 ^ xh << 25 ^ xl >>> 7;
+        const s1h = yh >>> 19 ^ yl << 13 ^ yh << 3 ^ yl >>> 29 ^ yh >>> 6;
+        const s1l = yh << 13 ^ yl >>> 19 ^ yh >>> 29 ^ yl << 3 ^ yh << 26 ^ yl >>> 6;
+        const lo = Wl[j + 9 & 15] + Wl[j] + (s0l >>> 0) + (s1l >>> 0);
+        Wh[j] = Wh[j + 9 & 15] + Wh[j] + s0h + s1h + (lo / 2 ** 32 | 0);
+        Wl[j] = lo;
+      }
+      const S1h = Eh >>> 14 ^ El << 18 ^ Eh >>> 18 ^ El << 14 ^ Eh << 23 ^ El >>> 9;
+      const S1l = Eh << 18 ^ El >>> 14 ^ Eh << 14 ^ El >>> 18 ^ Eh >>> 9 ^ El << 23;
+      const t1l = (Hl >>> 0) + SHA512_K[2 * i + 1] + Wl[j] + ((Gl ^ El & (Fl ^ Gl)) >>> 0) + (S1l >>> 0);
+      const T1h = Hh + SHA512_K[2 * i] + Wh[j] + (Gh ^ Eh & (Fh ^ Gh)) + S1h;
+      const S0h = Ah >>> 28 ^ Al << 4 ^ Ah << 30 ^ Al >>> 2 ^ Ah << 25 ^ Al >>> 7;
+      const S0l = Ah << 4 ^ Al >>> 28 ^ Ah >>> 2 ^ Al << 30 ^ Ah >>> 7 ^ Al << 25;
+      const MAJh = Ah & Bh ^ Ch & (Ah ^ Bh);
+      const MAJl = Al & Bl ^ Cl & (Al ^ Bl);
+      Hh = Gh;
+      Hl = Gl;
+      Gh = Fh;
+      Gl = Fl;
+      Fh = Eh;
+      Fl = El;
+      const el = (Dl >>> 0) + t1l;
+      Eh = Dh + T1h + (el / 2 ** 32 | 0) | 0;
+      El = el | 0;
+      Dh = Ch;
+      Dl = Cl;
+      Ch = Bh;
+      Cl = Bl;
+      Bh = Ah;
+      Bl = Al;
+      const al = t1l + (S0l >>> 0) + (MAJl >>> 0);
+      Ah = T1h + S0h + MAJh + (al / 2 ** 32 | 0) | 0;
+      Al = al | 0;
+    }
+    let l = (S[1] >>> 0) + (Al >>> 0);
+    S[0] += Ah + (l / 2 ** 32 | 0);
+    S[1] = l;
+    l = (S[3] >>> 0) + (Bl >>> 0);
+    S[2] += Bh + (l / 2 ** 32 | 0);
+    S[3] = l;
+    l = (S[5] >>> 0) + (Cl >>> 0);
+    S[4] += Ch + (l / 2 ** 32 | 0);
+    S[5] = l;
+    l = (S[7] >>> 0) + (Dl >>> 0);
+    S[6] += Dh + (l / 2 ** 32 | 0);
+    S[7] = l;
+    l = (S[9] >>> 0) + (El >>> 0);
+    S[8] += Eh + (l / 2 ** 32 | 0);
+    S[9] = l;
+    l = (S[11] >>> 0) + (Fl >>> 0);
+    S[10] += Fh + (l / 2 ** 32 | 0);
+    S[11] = l;
+    l = (S[13] >>> 0) + (Gl >>> 0);
+    S[12] += Gh + (l / 2 ** 32 | 0);
+    S[13] = l;
+    l = (S[15] >>> 0) + (Hl >>> 0);
+    S[14] += Hh + (l / 2 ** 32 | 0);
+    S[15] = l;
+  }
+  function sha512PaddedWord(input, len, pos) {
+    if (pos + 4 <= len)
+      return input[pos] << 24 | input[pos + 1] << 16 | input[pos + 2] << 8 | input[pos + 3];
+    let word = 0;
+    for (let k = 0; k < 4 && pos + k <= len; k++)
+      word |= (pos + k < len ? input[pos + k] : 128) << 24 - 8 * k;
+    return word;
+  }
+  function sha512OneShotCore(input, len, IV, outputLen, S, Wh, Wl) {
+    S.set(IV);
+    const end = len < 112 ? 128 : 256;
+    for (let block = 0; block < end; block += 128) {
+      for (let i = 0; i < 16; i++) {
+        Wh[i] = sha512PaddedWord(input, len, block + i * 8);
+        Wl[i] = sha512PaddedWord(input, len, block + i * 8 + 4);
+      }
+      if (block + 128 === end)
+        Wl[15] = len * 8;
+      sha512Compress(S, Wh, Wl);
+    }
+    const out = new Uint8Array(outputLen);
+    for (let pos = 0; pos < outputLen; pos += 4)
+      setBig32(out, pos, S[pos >>> 2]);
+    return out;
+  }
+  function sha512HashOneShot(input, len, IV, outputLen) {
+    const shared = !sha512OneShotBusy;
+    const S = shared ? SHA512_S : new Int32Array(16);
+    const Wh = shared ? SHA512_W_H : new Uint32Array(16);
+    const Wl = shared ? SHA512_W_L : new Uint32Array(16);
+    if (shared)
+      sha512OneShotBusy = true;
+    try {
+      return sha512OneShotCore(input, len, IV, outputLen, S, Wh, Wl);
+    } finally {
+      clean(S, Wh, Wl);
+      if (shared)
+        sha512OneShotBusy = false;
+    }
+  }
+  function sha512Wrap(stateful, IV) {
+    const outputLen = stateful.outputLen;
+    return _wrapShortHash(stateful, 239, (input, len) => sha512HashOneShot(input, len, IV, outputLen));
+  }
+  var SHA256_K, SHA256_W, sha256OneShotBusy, SHA256_S, SHA2_32B, _SHA256, _SHA224, SHA512_K, SHA512_W_H, SHA512_W_L, SHA512_S, sha512OneShotBusy, SHA2_64B, _SHA512, _SHA384, sha256, sha224, sha512, sha384;
   var init_sha2 = __esm({
     "node_modules/@noble/hashes/sha2.js"() {
       init_md();
-      init_u64();
       init_utils();
-      SHA256_K = /* @__PURE__ */ Uint32Array.from([
-        1116352408,
-        1899447441,
-        3049323471,
-        3921009573,
-        961987163,
-        1508970993,
-        2453635748,
-        2870763221,
-        3624381080,
-        310598401,
-        607225278,
-        1426881987,
-        1925078388,
-        2162078206,
-        2614888103,
-        3248222580,
-        3835390401,
-        4022224774,
-        264347078,
-        604807628,
-        770255983,
-        1249150122,
-        1555081692,
-        1996064986,
-        2554220882,
-        2821834349,
-        2952996808,
-        3210313671,
-        3336571891,
-        3584528711,
-        113926993,
-        338241895,
-        666307205,
-        773529912,
-        1294757372,
-        1396182291,
-        1695183700,
-        1986661051,
-        2177026350,
-        2456956037,
-        2730485921,
-        2820302411,
-        3259730800,
-        3345764771,
-        3516065817,
-        3600352804,
-        4094571909,
-        275423344,
-        430227734,
-        506948616,
-        659060556,
-        883997877,
-        958139571,
-        1322822218,
-        1537002063,
-        1747873779,
-        1955562222,
-        2024104815,
-        2227730452,
-        2361852424,
-        2428436474,
-        2756734187,
-        3204031479,
-        3329325298
-      ]);
-      SHA256_W = /* @__PURE__ */ new Uint32Array(64);
+      SHA256_K = /* @__PURE__ */ _primeRoots(
+        /* @__PURE__ */ new Int32Array(64),
+        Math.cbrt,
+        -366505483
+      );
+      SHA256_W = /* @__PURE__ */ new Int32Array(/* @__PURE__ */ new ArrayBuffer(64));
+      sha256OneShotBusy = false;
+      SHA256_S = /* @__PURE__ */ new Int32Array(8);
       SHA2_32B = class extends HashMD {
-        constructor(outputLen) {
+        // Chaining value in one Int32Array(8), updated in place by the shared sha256Compress().
+        S;
+        constructor(outputLen, IV) {
           super(64, outputLen, 8, false);
+          const S = new Int32Array(8);
+          S.set(IV);
+          this.S = S;
         }
         get() {
-          const { A, B, C, D, E, F, G, H } = this;
-          return [A, B, C, D, E, F, G, H];
+          return this.S;
         }
-        // prettier-ignore
-        set(A, B, C, D, E, F, G, H) {
-          this.A = A | 0;
-          this.B = B | 0;
-          this.C = C | 0;
-          this.D = D | 0;
-          this.E = E | 0;
-          this.F = F | 0;
-          this.G = G | 0;
-          this.H = H | 0;
+        _cloneInto(to) {
+          (to ||= new this.constructor()).S.set(this.S);
+          return this._cloneIntoMeta(to);
         }
         process(view, offset) {
           for (let i = 0; i < 16; i++, offset += 4)
-            SHA256_W[i] = view.getUint32(offset, false);
-          for (let i = 16; i < 64; i++) {
-            const W15 = SHA256_W[i - 15];
-            const W2 = SHA256_W[i - 2];
-            const s0 = rotr(W15, 7) ^ rotr(W15, 18) ^ W15 >>> 3;
-            const s1 = rotr(W2, 17) ^ rotr(W2, 19) ^ W2 >>> 10;
-            SHA256_W[i] = s1 + SHA256_W[i - 7] + s0 + SHA256_W[i - 16] | 0;
-          }
-          let { A, B, C, D, E, F, G, H } = this;
-          for (let i = 0; i < 64; i++) {
-            const sigma1 = rotr(E, 6) ^ rotr(E, 11) ^ rotr(E, 25);
-            const T1 = H + sigma1 + Chi(E, F, G) + SHA256_K[i] + SHA256_W[i] | 0;
-            const sigma0 = rotr(A, 2) ^ rotr(A, 13) ^ rotr(A, 22);
-            const T2 = sigma0 + Maj(A, B, C) | 0;
-            H = G;
-            G = F;
-            F = E;
-            E = D + T1 | 0;
-            D = C;
-            C = B;
-            B = A;
-            A = T1 + T2 | 0;
-          }
-          A = A + this.A | 0;
-          B = B + this.B | 0;
-          C = C + this.C | 0;
-          D = D + this.D | 0;
-          E = E + this.E | 0;
-          F = F + this.F | 0;
-          G = G + this.G | 0;
-          H = H + this.H | 0;
-          this.set(A, B, C, D, E, F, G, H);
+            SHA256_W[i] = view.getInt32(offset, false);
+          sha256Compress(this.S, SHA256_W);
         }
         roundClean() {
-          clean(SHA256_W);
+          for (let i = 0; i < 16; i++)
+            SHA256_W[i] = 0;
         }
         destroy() {
           this.destroyed = true;
-          this.set(0, 0, 0, 0, 0, 0, 0, 0);
-          clean(this.buffer);
+          this.buffer.fill(0);
+          for (let i = 0; i < 8; i++)
+            this.S[i] = 0;
         }
       };
       _SHA256 = class extends SHA2_32B {
-        // We cannot use array here since array allows indexing by variable
-        // which means optimizer/compiler cannot use registers.
-        A = SHA256_IV[0] | 0;
-        B = SHA256_IV[1] | 0;
-        C = SHA256_IV[2] | 0;
-        D = SHA256_IV[3] | 0;
-        E = SHA256_IV[4] | 0;
-        F = SHA256_IV[5] | 0;
-        G = SHA256_IV[6] | 0;
-        H = SHA256_IV[7] | 0;
         constructor() {
-          super(32);
+          super(32, SHA256_IV);
         }
       };
       _SHA224 = class extends SHA2_32B {
-        A = SHA224_IV[0] | 0;
-        B = SHA224_IV[1] | 0;
-        C = SHA224_IV[2] | 0;
-        D = SHA224_IV[3] | 0;
-        E = SHA224_IV[4] | 0;
-        F = SHA224_IV[5] | 0;
-        G = SHA224_IV[6] | 0;
-        H = SHA224_IV[7] | 0;
         constructor() {
-          super(28);
+          super(28, SHA224_IV);
         }
       };
-      K512 = /* @__PURE__ */ (() => split([
-        "0x428a2f98d728ae22",
-        "0x7137449123ef65cd",
-        "0xb5c0fbcfec4d3b2f",
-        "0xe9b5dba58189dbbc",
-        "0x3956c25bf348b538",
-        "0x59f111f1b605d019",
-        "0x923f82a4af194f9b",
-        "0xab1c5ed5da6d8118",
-        "0xd807aa98a3030242",
-        "0x12835b0145706fbe",
-        "0x243185be4ee4b28c",
-        "0x550c7dc3d5ffb4e2",
-        "0x72be5d74f27b896f",
-        "0x80deb1fe3b1696b1",
-        "0x9bdc06a725c71235",
-        "0xc19bf174cf692694",
-        "0xe49b69c19ef14ad2",
-        "0xefbe4786384f25e3",
-        "0x0fc19dc68b8cd5b5",
-        "0x240ca1cc77ac9c65",
-        "0x2de92c6f592b0275",
-        "0x4a7484aa6ea6e483",
-        "0x5cb0a9dcbd41fbd4",
-        "0x76f988da831153b5",
-        "0x983e5152ee66dfab",
-        "0xa831c66d2db43210",
-        "0xb00327c898fb213f",
-        "0xbf597fc7beef0ee4",
-        "0xc6e00bf33da88fc2",
-        "0xd5a79147930aa725",
-        "0x06ca6351e003826f",
-        "0x142929670a0e6e70",
-        "0x27b70a8546d22ffc",
-        "0x2e1b21385c26c926",
-        "0x4d2c6dfc5ac42aed",
-        "0x53380d139d95b3df",
-        "0x650a73548baf63de",
-        "0x766a0abb3c77b2a8",
-        "0x81c2c92e47edaee6",
-        "0x92722c851482353b",
-        "0xa2bfe8a14cf10364",
-        "0xa81a664bbc423001",
-        "0xc24b8b70d0f89791",
-        "0xc76c51a30654be30",
-        "0xd192e819d6ef5218",
-        "0xd69906245565a910",
-        "0xf40e35855771202a",
-        "0x106aa07032bbd1b8",
-        "0x19a4c116b8d2d0c8",
-        "0x1e376c085141ab53",
-        "0x2748774cdf8eeb99",
-        "0x34b0bcb5e19b48a8",
-        "0x391c0cb3c5c95a63",
-        "0x4ed8aa4ae3418acb",
-        "0x5b9cca4f7763e373",
-        "0x682e6ff3d6b2b8a3",
-        "0x748f82ee5defb2fc",
-        "0x78a5636f43172f60",
-        "0x84c87814a1f0ab72",
-        "0x8cc702081a6439ec",
-        "0x90befffa23631e28",
-        "0xa4506cebde82bde9",
-        "0xbef9a3f7b2c67915",
-        "0xc67178f2e372532b",
-        "0xca273eceea26619c",
-        "0xd186b8c721c0c207",
-        "0xeada7dd6cde0eb1e",
-        "0xf57d4f7fee6ed178",
-        "0x06f067aa72176fba",
-        "0x0a637dc5a2c898a6",
-        "0x113f9804bef90dae",
-        "0x1b710b35131c471b",
-        "0x28db77f523047d84",
-        "0x32caab7b40c72493",
-        "0x3c9ebe0a15c9bebc",
-        "0x431d67c49c100d4c",
-        "0x4cc5d4becb3e42b6",
-        "0x597f299cfc657e2a",
-        "0x5fcb6fab3ad6faec",
-        "0x6c44198c4a475817"
-      ].map((n) => BigInt(n))))();
-      SHA512_Kh = /* @__PURE__ */ (() => K512[0])();
-      SHA512_Kl = /* @__PURE__ */ (() => K512[1])();
-      SHA512_W_H = /* @__PURE__ */ new Uint32Array(80);
-      SHA512_W_L = /* @__PURE__ */ new Uint32Array(80);
+      SHA512_K = /* @__PURE__ */ (() => {
+        const K2 = new Uint32Array(160);
+        const big = BigInt;
+        const _2n = big(2);
+        const _3n = big(3);
+        const _2_32n = big(2 ** 32);
+        for (let p = 2, i = 0; i < 160; p++) {
+          let d = 2;
+          while (p % d)
+            d++;
+          if (d < p)
+            continue;
+          const n = big(p) << big(192);
+          let y = big(Math.ceil(Math.cbrt(p) * 2 ** 40)) << big(24);
+          let x;
+          do {
+            x = y;
+            y = (_2n * x + n / (x * x)) / _3n;
+          } while (y < x);
+          K2[i++] = Number(x / _2_32n);
+          K2[i++] = Number(x % _2_32n);
+        }
+        return K2;
+      })();
+      SHA512_W_H = /* @__PURE__ */ new Uint32Array(16);
+      SHA512_W_L = /* @__PURE__ */ new Uint32Array(16);
+      SHA512_S = /* @__PURE__ */ new Int32Array(16);
+      sha512OneShotBusy = false;
       SHA2_64B = class extends HashMD {
-        constructor(outputLen) {
+        // Chaining value as sixteen high/low u32 halves: Ah, Al, Bh, Bl, ..., Hh, Hl. The shared
+        // compressor updates it in place, so `process()` copies no state in or out. Int32Array matches
+        // the compressor's other callers (one element type at every call site).
+        S;
+        constructor(outputLen, IV) {
           super(128, outputLen, 16, false);
+          this.S = new Int32Array(IV);
         }
-        // prettier-ignore
         get() {
-          const { Ah, Al, Bh, Bl, Ch, Cl, Dh, Dl, Eh, El, Fh, Fl, Gh, Gl, Hh, Hl } = this;
-          return [Ah, Al, Bh, Bl, Ch, Cl, Dh, Dl, Eh, El, Fh, Fl, Gh, Gl, Hh, Hl];
+          return this.S;
         }
-        // prettier-ignore
-        set(Ah, Al, Bh, Bl, Ch, Cl, Dh, Dl, Eh, El, Fh, Fl, Gh, Gl, Hh, Hl) {
-          this.Ah = Ah | 0;
-          this.Al = Al | 0;
-          this.Bh = Bh | 0;
-          this.Bl = Bl | 0;
-          this.Ch = Ch | 0;
-          this.Cl = Cl | 0;
-          this.Dh = Dh | 0;
-          this.Dl = Dl | 0;
-          this.Eh = Eh | 0;
-          this.El = El | 0;
-          this.Fh = Fh | 0;
-          this.Fl = Fl | 0;
-          this.Gh = Gh | 0;
-          this.Gl = Gl | 0;
-          this.Hh = Hh | 0;
-          this.Hl = Hl | 0;
+        _cloneInto(to) {
+          (to ||= new this.constructor()).S.set(this.S);
+          return this._cloneIntoMeta(to);
         }
         process(view, offset) {
-          for (let i = 0; i < 16; i++, offset += 4) {
+          for (let i = 0; i < 16; i++, offset += 8) {
             SHA512_W_H[i] = view.getUint32(offset);
-            SHA512_W_L[i] = view.getUint32(offset += 4);
+            SHA512_W_L[i] = view.getUint32(offset + 4);
           }
-          for (let i = 16; i < 80; i++) {
-            const W15h = SHA512_W_H[i - 15] | 0;
-            const W15l = SHA512_W_L[i - 15] | 0;
-            const s0h = rotrSH(W15h, W15l, 1) ^ rotrSH(W15h, W15l, 8) ^ shrSH(W15h, W15l, 7);
-            const s0l = rotrSL(W15h, W15l, 1) ^ rotrSL(W15h, W15l, 8) ^ shrSL(W15h, W15l, 7);
-            const W2h = SHA512_W_H[i - 2] | 0;
-            const W2l = SHA512_W_L[i - 2] | 0;
-            const s1h = rotrSH(W2h, W2l, 19) ^ rotrBH(W2h, W2l, 61) ^ shrSH(W2h, W2l, 6);
-            const s1l = rotrSL(W2h, W2l, 19) ^ rotrBL(W2h, W2l, 61) ^ shrSL(W2h, W2l, 6);
-            const SUMl = add4L(s0l, s1l, SHA512_W_L[i - 7], SHA512_W_L[i - 16]);
-            const SUMh = add4H(SUMl, s0h, s1h, SHA512_W_H[i - 7], SHA512_W_H[i - 16]);
-            SHA512_W_H[i] = SUMh | 0;
-            SHA512_W_L[i] = SUMl | 0;
-          }
-          let { Ah, Al, Bh, Bl, Ch, Cl, Dh, Dl, Eh, El, Fh, Fl, Gh, Gl, Hh, Hl } = this;
-          for (let i = 0; i < 80; i++) {
-            const sigma1h = rotrSH(Eh, El, 14) ^ rotrSH(Eh, El, 18) ^ rotrBH(Eh, El, 41);
-            const sigma1l = rotrSL(Eh, El, 14) ^ rotrSL(Eh, El, 18) ^ rotrBL(Eh, El, 41);
-            const CHIh = Eh & Fh ^ ~Eh & Gh;
-            const CHIl = El & Fl ^ ~El & Gl;
-            const T1ll = add5L(Hl, sigma1l, CHIl, SHA512_Kl[i], SHA512_W_L[i]);
-            const T1h = add5H(T1ll, Hh, sigma1h, CHIh, SHA512_Kh[i], SHA512_W_H[i]);
-            const T1l = T1ll | 0;
-            const sigma0h = rotrSH(Ah, Al, 28) ^ rotrBH(Ah, Al, 34) ^ rotrBH(Ah, Al, 39);
-            const sigma0l = rotrSL(Ah, Al, 28) ^ rotrBL(Ah, Al, 34) ^ rotrBL(Ah, Al, 39);
-            const MAJh = Ah & Bh ^ Ah & Ch ^ Bh & Ch;
-            const MAJl = Al & Bl ^ Al & Cl ^ Bl & Cl;
-            Hh = Gh | 0;
-            Hl = Gl | 0;
-            Gh = Fh | 0;
-            Gl = Fl | 0;
-            Fh = Eh | 0;
-            Fl = El | 0;
-            ({ h: Eh, l: El } = add(Dh | 0, Dl | 0, T1h | 0, T1l | 0));
-            Dh = Ch | 0;
-            Dl = Cl | 0;
-            Ch = Bh | 0;
-            Cl = Bl | 0;
-            Bh = Ah | 0;
-            Bl = Al | 0;
-            const All = add3L(T1l, sigma0l, MAJl);
-            Ah = add3H(All, T1h, sigma0h, MAJh);
-            Al = All | 0;
-          }
-          ({ h: Ah, l: Al } = add(this.Ah | 0, this.Al | 0, Ah | 0, Al | 0));
-          ({ h: Bh, l: Bl } = add(this.Bh | 0, this.Bl | 0, Bh | 0, Bl | 0));
-          ({ h: Ch, l: Cl } = add(this.Ch | 0, this.Cl | 0, Ch | 0, Cl | 0));
-          ({ h: Dh, l: Dl } = add(this.Dh | 0, this.Dl | 0, Dh | 0, Dl | 0));
-          ({ h: Eh, l: El } = add(this.Eh | 0, this.El | 0, Eh | 0, El | 0));
-          ({ h: Fh, l: Fl } = add(this.Fh | 0, this.Fl | 0, Fh | 0, Fl | 0));
-          ({ h: Gh, l: Gl } = add(this.Gh | 0, this.Gl | 0, Gh | 0, Gl | 0));
-          ({ h: Hh, l: Hl } = add(this.Hh | 0, this.Hl | 0, Hh | 0, Hl | 0));
-          this.set(Ah, Al, Bh, Bl, Ch, Cl, Dh, Dl, Eh, El, Fh, Fl, Gh, Gl, Hh, Hl);
+          sha512Compress(this.S, SHA512_W_H, SHA512_W_L);
         }
         roundClean() {
           clean(SHA512_W_H, SHA512_W_L);
         }
         destroy() {
           this.destroyed = true;
-          clean(this.buffer);
-          this.set(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
+          clean(this.buffer, this.S);
         }
       };
       _SHA512 = class extends SHA2_64B {
-        Ah = SHA512_IV[0] | 0;
-        Al = SHA512_IV[1] | 0;
-        Bh = SHA512_IV[2] | 0;
-        Bl = SHA512_IV[3] | 0;
-        Ch = SHA512_IV[4] | 0;
-        Cl = SHA512_IV[5] | 0;
-        Dh = SHA512_IV[6] | 0;
-        Dl = SHA512_IV[7] | 0;
-        Eh = SHA512_IV[8] | 0;
-        El = SHA512_IV[9] | 0;
-        Fh = SHA512_IV[10] | 0;
-        Fl = SHA512_IV[11] | 0;
-        Gh = SHA512_IV[12] | 0;
-        Gl = SHA512_IV[13] | 0;
-        Hh = SHA512_IV[14] | 0;
-        Hl = SHA512_IV[15] | 0;
         constructor() {
-          super(64);
+          super(64, SHA512_IV);
         }
       };
       _SHA384 = class extends SHA2_64B {
-        Ah = SHA384_IV[0] | 0;
-        Al = SHA384_IV[1] | 0;
-        Bh = SHA384_IV[2] | 0;
-        Bl = SHA384_IV[3] | 0;
-        Ch = SHA384_IV[4] | 0;
-        Cl = SHA384_IV[5] | 0;
-        Dh = SHA384_IV[6] | 0;
-        Dl = SHA384_IV[7] | 0;
-        Eh = SHA384_IV[8] | 0;
-        El = SHA384_IV[9] | 0;
-        Fh = SHA384_IV[10] | 0;
-        Fl = SHA384_IV[11] | 0;
-        Gh = SHA384_IV[12] | 0;
-        Gl = SHA384_IV[13] | 0;
-        Hh = SHA384_IV[14] | 0;
-        Hl = SHA384_IV[15] | 0;
         constructor() {
-          super(48);
+          super(48, SHA384_IV);
         }
       };
-      sha256 = /* @__PURE__ */ createHasher(
-        () => new _SHA256(),
-        /* @__PURE__ */ oidNist(1)
+      sha256 = /* @__PURE__ */ sha256Wrap(
+        /* @__PURE__ */ _createHasher(() => new _SHA256(), /* @__PURE__ */ oidNist(1)),
+        SHA256_IV
       );
-      sha224 = /* @__PURE__ */ createHasher(
-        () => new _SHA224(),
-        /* @__PURE__ */ oidNist(4)
+      sha224 = /* @__PURE__ */ sha256Wrap(
+        /* @__PURE__ */ _createHasher(() => new _SHA224(), /* @__PURE__ */ oidNist(4)),
+        SHA224_IV
       );
-      sha512 = /* @__PURE__ */ createHasher(
-        () => new _SHA512(),
-        /* @__PURE__ */ oidNist(3)
+      sha512 = /* @__PURE__ */ sha512Wrap(
+        /* @__PURE__ */ _createHasher(() => new _SHA512(), /* @__PURE__ */ oidNist(3)),
+        SHA512_IV
       );
-      sha384 = /* @__PURE__ */ createHasher(
-        () => new _SHA384(),
-        /* @__PURE__ */ oidNist(2)
+      sha384 = /* @__PURE__ */ sha512Wrap(
+        /* @__PURE__ */ _createHasher(() => new _SHA384(), /* @__PURE__ */ oidNist(2)),
+        SHA384_IV
       );
     }
   });
@@ -5409,85 +6172,122 @@ ${PRIVATE_CLOSING}
   // src/security.rsa.js
   var require_security_rsa = __commonJS({
     "src/security.rsa.js"(exports, module) {
+      var { algorithms, keyFormats } = require_native_crypto();
+      var operations = require_operations();
       var NodeRSA2 = (init_index_browser(), __toCommonJS(index_browser_exports)).default;
-      var rsa = {
-        INVALID_CALL_WITHOUT_KEYSIZE: "generateKeys called without keySize argument",
-        INVALID_CALL_WITH_INVALID_KEYSIZE: "Key size must be a number and a multiple of 8.",
-        // both parameters must be strings, publicKey PEM formatted
-        encrypt: async function(publicKey, message) {
+      var legacy = Object.freeze({ below: 2048, status: "legacy", code: "RSA_LEGACY" });
+      var discouraged = Object.freeze({ below: 3072, status: "discouraged", code: "RSA_DISCOURAGED" });
+      var upgradeAdvised = Object.freeze({ below: 4096, status: "upgrade-advised", code: "RSA_UPGRADE" });
+      var preferredClassical = Object.freeze({ below: Infinity, status: "preferred-classical", code: null });
+      var bands = [legacy, discouraged, upgradeAdvised, preferredClassical];
+      var rsaPem = Object.freeze({ PRIVATE: "pkcs8-private-pem", PUBLIC: "pkcs8-public-pem" });
+      var hybridRecommendation = "X-Wing";
+      var classicalRecommendation = "RSA-4096";
+      function assessment(bits) {
+        const { status, code } = bands.find((band) => bits < band.below);
+        const recommendations = code ? [classicalRecommendation, hybridRecommendation] : [hybridRecommendation];
+        return { bits, status, code, recommendations, quantumResistant: false };
+      }
+      function createRsa() {
+        const warned = /* @__PURE__ */ new Set();
+        function advise(operation, bits) {
+          const { code } = assessment(bits);
+          const id = operation + code;
+          if (!code || warned.has(id)) return;
+          warned.add(id);
+          console.warn(code, operation, bits, "bit RSA. Upgrade to RSA-4096 or hybrid X-Wing.");
+        }
+        async function decrypt(privateKey, message, exact) {
           const keyObj = await globalThis.crypto.subtle.importKey(
-            "spki",
-            pemToDer(publicKey),
-            { name: "RSA-OAEP", hash: "SHA-256" },
-            false,
-            ["encrypt"]
-          );
-          const msgBytes = new TextEncoder().encode(message);
-          const encrypted = await globalThis.crypto.subtle.encrypt(
-            { name: "RSA-OAEP" },
-            keyObj,
-            msgBytes
-          );
-          return btoa(String.fromCodePoint(...new Uint8Array(encrypted)));
-        },
-        // both parameters must be strings, privateKey PEM formatted
-        decrypt: async function(privateKey, message) {
-          const keyObj = await globalThis.crypto.subtle.importKey(
-            "pkcs8",
+            keyFormats.PKCS8,
             pemToDer(privateKey),
-            { name: "RSA-OAEP", hash: "SHA-256" },
+            { name: algorithms.RSA_OAEP, hash: algorithms.SHA_256 },
             false,
-            ["decrypt"]
+            [operations.DECRYPT]
           );
+          advise(operations.DECRYPT, keyObj.algorithm.modulusLength);
           const msgBytes = Uint8Array.from(atob(message), (c) => c.codePointAt(0));
           const decrypted = await globalThis.crypto.subtle.decrypt(
-            { name: "RSA-OAEP" },
+            { name: algorithms.RSA_OAEP },
             keyObj,
             msgBytes
           );
-          return new TextDecoder().decode(decrypted);
-        },
-        // generate PEM formatted public / private key pair asynchronously
-        generateKeys: function(keySize, next) {
-          return new Promise((resolve, reject) => {
-            try {
-              if (!keySize) {
-                throw new Error(rsa.INVALID_CALL_WITHOUT_KEYSIZE);
-              }
-              keySize = Number(keySize);
-              if (Number.isNaN(keySize) || keySize % 8 !== 0) {
-                throw new Error(rsa.INVALID_CALL_WITH_INVALID_KEYSIZE);
-              }
-              const startTime = Date.now();
-              let key = new NodeRSA2({ b: keySize });
-              const endTime = Date.now();
-              const keys = {
-                keySize,
-                time: endTime - startTime,
-                private: key.exportKey("pkcs8-private-pem"),
-                public: key.exportKey("pkcs8-public-pem")
-              };
-              if (next) {
-                next(null, keys);
-              }
-              return resolve(keys);
-            } catch (error) {
-              if (next) {
-                next(error);
-              }
-              return reject(error);
-            }
-          });
-        },
-        sign: function(privateKey, message) {
-          let key = new NodeRSA2(privateKey);
-          return key.sign(message, "base64");
-        },
-        verify: function(publicKey, message, signature) {
-          let key = new NodeRSA2(publicKey);
-          return key.verify(message, signature, "utf8", "base64");
+          return new TextDecoder("utf-8", { fatal: exact, ignoreBOM: exact }).decode(decrypted);
         }
-      };
+        const rsa = {
+          inspectKey(pem) {
+            if (typeof pem !== "string" || !pem.startsWith("-----BEGIN ")) throw new TypeError("RSA PEM required");
+            return assessment(new NodeRSA2(pem).getKeySize());
+          },
+          INVALID_CALL_WITHOUT_KEYSIZE: "generateKeys called without keySize argument",
+          INVALID_CALL_WITH_INVALID_KEYSIZE: "Key size must be a number and a multiple of 8.",
+          // both parameters must be strings, publicKey PEM formatted
+          encrypt: async function(publicKey, message) {
+            const keyObj = await globalThis.crypto.subtle.importKey(
+              keyFormats.SPKI,
+              pemToDer(publicKey),
+              { name: algorithms.RSA_OAEP, hash: algorithms.SHA_256 },
+              false,
+              [operations.ENCRYPT]
+            );
+            advise(operations.ENCRYPT, keyObj.algorithm.modulusLength);
+            const msgBytes = new TextEncoder().encode(message);
+            const encrypted = await globalThis.crypto.subtle.encrypt(
+              { name: algorithms.RSA_OAEP },
+              keyObj,
+              msgBytes
+            );
+            return btoa(String.fromCodePoint(...new Uint8Array(encrypted)));
+          },
+          // both parameters must be strings, privateKey PEM formatted
+          decrypt: (privateKey, message) => decrypt(privateKey, message, false),
+          decryptExact: (privateKey, message) => decrypt(privateKey, message, true),
+          // generate PEM formatted public / private key pair asynchronously
+          generateKeys: function(keySize, next) {
+            return new Promise((resolve, reject) => {
+              try {
+                if (!keySize) {
+                  throw new Error(rsa.INVALID_CALL_WITHOUT_KEYSIZE);
+                }
+                keySize = Number(keySize);
+                if (Number.isNaN(keySize) || keySize % 8 !== 0) {
+                  throw new Error(rsa.INVALID_CALL_WITH_INVALID_KEYSIZE);
+                }
+                const startTime = Date.now();
+                let key = new NodeRSA2({ b: keySize });
+                const endTime = Date.now();
+                advise(operations.GENERATE_KEYS, key.getKeySize());
+                const keys = {
+                  keySize,
+                  time: endTime - startTime,
+                  private: key.exportKey(rsaPem.PRIVATE),
+                  public: key.exportKey(rsaPem.PUBLIC)
+                };
+                if (next) {
+                  next(null, keys);
+                }
+                return resolve(keys);
+              } catch (error) {
+                if (next) {
+                  next(error);
+                }
+                return reject(error);
+              }
+            });
+          },
+          sign: function(privateKey, message) {
+            let key = new NodeRSA2(privateKey);
+            advise(operations.SIGN, key.getKeySize());
+            return key.sign(message, "base64");
+          },
+          verify: function(publicKey, message, signature) {
+            let key = new NodeRSA2(publicKey);
+            advise(operations.VERIFY, key.getKeySize());
+            return key.verify(message, signature, "utf8", "base64");
+          }
+        };
+        return rsa;
+      }
       function pemToDer(pem) {
         const b64 = pem.replace(/-----[^-]+-----/g, "").replace(/\s+/g, "");
         const binary = atob(b64);
@@ -5495,7 +6295,1155 @@ ${PRIVATE_CLOSING}
         for (let i = 0; i < binary.length; i++) bytes[i] = binary.codePointAt(i);
         return bytes.buffer;
       }
-      module.exports = rsa;
+      module.exports = Object.assign(createRsa(), { createRsa });
+    }
+  });
+
+  // src/provider-names.js
+  var require_provider_names = __commonJS({
+    "src/provider-names.js"(exports, module) {
+      module.exports = Object.freeze({
+        WEB: "Web Crypto",
+        NODE: "node:crypto",
+        NOBLE: "Noble"
+      });
+    }
+  });
+
+  // src/web-provider.js
+  var require_web_provider = __commonJS({
+    "src/web-provider.js"(exports, module) {
+      var { algorithms, keyFormats, usages } = require_native_crypto();
+      var { suites, agreement } = require_suites();
+      var operations = require_operations();
+      var namedCurves = Object.freeze({ P256: "P-256", P384: "P-384" });
+      var curves = {
+        [suites.X25519]: { name: algorithms.X25519 },
+        [suites.ED25519]: { name: algorithms.ED25519 },
+        [suites.P256]: { name: algorithms.ECDH, namedCurve: namedCurves.P256 },
+        [suites.P384]: { name: algorithms.ECDH, namedCurve: namedCurves.P384 },
+        [suites.ECDSA_256]: { name: algorithms.ECDSA, namedCurve: namedCurves.P256 },
+        [suites.ECDSA_384]: { name: algorithms.ECDSA, namedCurve: namedCurves.P384 }
+      };
+      var ml = {
+        [suites.ML_KEM_768]: { name: algorithms.ML_KEM_768 },
+        [suites.ML_DSA_65]: { name: algorithms.ML_DSA_65 }
+      };
+      function webProvider(suite) {
+        const subtle = globalThis.crypto?.subtle;
+        const algorithm = curves[suite] || ml[suite];
+        if (!algorithm || !subtle) return null;
+        const signAlgorithm = algorithm.name === algorithms.ECDSA ? {
+          name: algorithms.ECDSA,
+          hash: suite === suites.ECDSA_256 ? algorithms.SHA_256 : algorithms.SHA_384
+        } : algorithm;
+        const formats = ml[suite] ? [keyFormats.PUBLIC, keyFormats.SEED] : [keyFormats.SPKI, keyFormats.PKCS8];
+        const keyUsages = agreement.has(suite) ? [[], [usages.DERIVE_BITS]] : [[operations.VERIFY], [operations.SIGN]];
+        if (suite === suites.ML_KEM_768) keyUsages.splice(0, 2, [usages.ENCAPSULATE_BITS], [usages.DECAPSULATE_BITS]);
+        const load = (bytes, index) => subtle.importKey(formats[index], bytes, algorithm, false, keyUsages[index]);
+        return {
+          async generate() {
+            const pair = await subtle.generateKey(algorithm, true, keyUsages.flat());
+            const [pub, priv] = await Promise.all([
+              subtle.exportKey(formats[0], pair.publicKey),
+              subtle.exportKey(formats[1], pair.privateKey)
+            ]);
+            return { publicKey: new Uint8Array(pub), privateKey: new Uint8Array(priv) };
+          },
+          validate: (bytes, isPrivate) => load(bytes, Number(isPrivate)),
+          async derive(priv, pub) {
+            const publicKey = await load(pub, 0);
+            const value = await subtle.deriveBits(
+              { name: algorithm.name, public: publicKey },
+              await load(priv, 1),
+              suite === suites.P384 ? 384 : 256
+            );
+            const bytes = new Uint8Array(value);
+            if (!bytes.some(Boolean)) throw new Error("Invalid agreement");
+            return bytes;
+          },
+          async sign(priv, message) {
+            return new Uint8Array(await subtle.sign(signAlgorithm, await load(priv, 1), message));
+          },
+          async verify(pub, message, sig) {
+            return subtle.verify(signAlgorithm, await load(pub, 0), sig, message);
+          },
+          async encapsulate(pub) {
+            const result = await subtle.encapsulateBits(algorithm, await load(pub, 0));
+            return { ciphertext: new Uint8Array(result.ciphertext), sharedKey: new Uint8Array(result.sharedKey) };
+          },
+          async decapsulate(priv, ciphertext) {
+            return new Uint8Array(await subtle.decapsulateBits(algorithm, await load(priv, 1), ciphertext));
+          }
+        };
+      }
+      module.exports = { webProvider };
+    }
+  });
+
+  // src/bytes.js
+  var require_bytes = __commonJS({
+    "src/bytes.js"(exports, module) {
+      function encode(bytes) {
+        let text2 = "";
+        for (let i = 0; i < bytes.length; i += 8192) text2 += String.fromCodePoint(...bytes.subarray(i, i + 8192));
+        return btoa(text2).replaceAll("+", "-").replaceAll("/", "_").replaceAll("=", "");
+      }
+      function decode(value) {
+        if (typeof value !== "string" || !value) throw new TypeError("Expected encoded bytes");
+        const bytes = Uint8Array.from(atob(value.replaceAll("-", "+").replaceAll("_", "/")), (c) => c.codePointAt(0));
+        if (encode(bytes) !== value) throw new Error("Noncanonical encoding");
+        return bytes;
+      }
+      function text(value) {
+        if (typeof value !== "string" || /[\uD800-\uDFFF]/u.test(value)) throw new TypeError("Expected valid text");
+        return new TextEncoder().encode(value);
+      }
+      function concat2(...parts) {
+        const out = new Uint8Array(parts.reduce((n, part) => n + part.length, 0));
+        let i = 0;
+        for (const part of parts) {
+          out.set(part, i);
+          i += part.length;
+        }
+        return out;
+      }
+      module.exports = { encode, decode, text, concat: concat2 };
+    }
+  });
+
+  // src/providers.js
+  var require_providers = __commonJS({
+    "src/providers.js"(exports, module) {
+      var providerNames = require_provider_names();
+      var { suites, dualComponents, signing, agreement, experimental } = require_suites();
+      var operations = require_operations();
+      var { webProvider } = require_web_provider();
+      var { encode } = require_bytes();
+      async function works(suite, api) {
+        try {
+          const { publicKey, privateKey } = await api.generate();
+          const sample = new Uint8Array([1]);
+          if (signing.has(suite)) return await api.verify(publicKey, sample, await api.sign(privateKey, sample));
+          if (agreement.has(suite)) {
+            const peer = await api.generate();
+            return encode(await api.derive(privateKey, peer.publicKey)) === encode(await api.derive(peer.privateKey, publicKey));
+          }
+          const { sharedKey, ciphertext } = await api.encapsulate(publicKey);
+          return sharedKey.length === 32 && encode(sharedKey) === encode(await api.decapsulate(privateKey, ciphertext));
+        } catch {
+          return false;
+        }
+      }
+      var suiteIds = Object.values(suites);
+      var unsupportedSuite = "ERR_UNSUPPORTED_SUITE";
+      function providers(extras, node) {
+        const names = /* @__PURE__ */ new Set([providerNames.WEB, providerNames.NODE]);
+        for (const plugin of extras) {
+          if (!plugin?.name || !plugin.suites || names.has(plugin.name))
+            throw new Error("Invalid or duplicate provider");
+          names.add(plugin.name);
+        }
+        const cache = /* @__PURE__ */ new Map();
+        const plugins = [node, ...extras].filter(Boolean);
+        async function probe(suite) {
+          const native = webProvider(suite);
+          if (native && await works(suite, native)) return { api: native, name: providerNames.WEB };
+          for (const plugin of plugins) {
+            const api = plugin.suites[suite];
+            if (api && await works(suite, api)) return { api, name: plugin.name };
+          }
+          return null;
+        }
+        function select(suite) {
+          if (!cache.has(suite)) cache.set(suite, probe(suite));
+          return cache.get(suite);
+        }
+        async function resolve(suite) {
+          if (!suiteIds.includes(suite)) throw new Error("Unknown suite");
+          const parts = suite === suites.DUAL_1 ? dualComponents : [suite];
+          const result = await Promise.all(parts.map(select));
+          if (result.includes(null))
+            throw Object.assign(new Error("Unavailable suite. Check runtime or register a local provider."), {
+              code: unsupportedSuite
+            });
+          return result;
+        }
+        async function capabilities() {
+          const rows = await Promise.all(
+            suiteIds.map(async (suite) => {
+              const selected = await resolve(suite).catch(() => null);
+              const provider = selected ? [...new Set(selected.map((p) => p.name))].join(" + ") : null;
+              const supportedOperations = signing.has(suite) ? [operations.SIGN, operations.VERIFY] : [operations.ENCRYPT, operations.DECRYPT];
+              if (agreement.has(suite)) supportedOperations.push(operations.DERIVE);
+              if (suite === suites.ML_KEM_768)
+                supportedOperations.push(operations.ENCAPSULATE, operations.DECAPSULATE);
+              return supportedOperations.map((operation) => ({
+                suite,
+                operation,
+                available: !!selected,
+                provider,
+                experimental: experimental.has(suite)
+              }));
+            })
+          );
+          return rows.flat();
+        }
+        return { resolve, capabilities };
+      }
+      module.exports = providers;
+    }
+  });
+
+  // src/key-roles.js
+  var require_key_roles = __commonJS({
+    "src/key-roles.js"(exports, module) {
+      var visibility = Object.freeze({ PUBLIC: "public", PRIVATE: "private" });
+      var purpose = Object.freeze({ SIGNATURE: "signature", RECIPIENT: "recipient" });
+      module.exports = { visibility, purpose };
+    }
+  });
+
+  // src/keys.js
+  var require_keys = __commonJS({
+    "src/keys.js"(exports, module) {
+      var { suites, signing, dualComponents } = require_suites();
+      var { visibility: keyVisibility, purpose: keyPurpose } = require_key_roles();
+      var { encode, decode } = require_bytes();
+      var sizes = { [suites.ML_KEM_768]: [1184, 64], [suites.ML_DSA_65]: [1952, 32], [suites.XWING_10]: [1216, 32] };
+      async function validate(suite, api, bytes, secret) {
+        const size = sizes[suite]?.[Number(secret)];
+        if (size && bytes.length !== size) throw new Error("Invalid key length");
+        await api.validate?.(bytes, secret);
+        if (!secret && (suite === suites.ML_KEM_768 || suite === suites.XWING_10)) await api.encapsulate(bytes);
+        if (!secret && suite === suites.X25519) await api.derive((await api.generate()).privateKey, bytes);
+      }
+      module.exports = function keyStore(resolve) {
+        const data = /* @__PURE__ */ new WeakMap();
+        function save(suite, visibility, parts, extractable, publicParts) {
+          const purpose = signing.has(suite) ? keyPurpose.SIGNATURE : keyPurpose.RECIPIENT;
+          const handle = Object.freeze({ suite, visibility, purpose });
+          data.set(handle, { parts, extractable, publicParts });
+          return handle;
+        }
+        function read(handle, visibility, purpose) {
+          if (!data.has(handle) || handle.visibility !== visibility || handle.purpose !== purpose)
+            throw new TypeError("Wrong key or purpose");
+          return data.get(handle);
+        }
+        async function generate(suite, { extractable = false } = {}) {
+          const providers = await resolve(suite);
+          const pairs = await Promise.all(providers.map((p) => p.api.generate()));
+          const pubs = pairs.map((p) => p.publicKey);
+          return {
+            publicKey: save(suite, keyVisibility.PUBLIC, pubs, true),
+            privateKey: save(
+              suite,
+              keyVisibility.PRIVATE,
+              pairs.map((p) => p.privateKey),
+              extractable === true,
+              pubs
+            )
+          };
+        }
+        function exportKey(key) {
+          const state = data.get(key);
+          if (!state?.extractable) throw new Error("Key export disabled");
+          const { suite, purpose, visibility } = key;
+          const record = { version: 1, suite, purpose, visibility, components: state.parts.map(encode) };
+          if (suite === suites.DUAL_1 && visibility === keyVisibility.PRIVATE)
+            record.publicComponents = state.publicParts.map(encode);
+          return record;
+        }
+        async function importKey({ version, suite, purpose, visibility, components, publicComponents }, { extractable = false } = {}) {
+          const secret = visibility === keyVisibility.PRIVATE;
+          const expected = signing.has(suite) ? keyPurpose.SIGNATURE : keyPurpose.RECIPIENT;
+          if (version !== 1 || !secret && visibility !== keyVisibility.PUBLIC || purpose !== expected)
+            throw new Error("Invalid key metadata");
+          const count = suite === suites.DUAL_1 ? 2 : 1;
+          if (!Array.isArray(components) || components.length !== count) throw new Error("Invalid components");
+          const parts = Array.from(components, decode);
+          const paired = count === 2 && secret;
+          if (paired && (!Array.isArray(publicComponents) || publicComponents.length !== 2))
+            throw new Error("Invalid public components");
+          const pubs = paired ? publicComponents.map(decode) : void 0;
+          const selected = await resolve(suite);
+          await Promise.all(
+            selected.map(async ({ api }, i) => {
+              const type = count === 1 ? suite : dualComponents[i];
+              await validate(type, api, parts[i], secret);
+              if (pubs) {
+                await validate(type, api, pubs[i], false);
+                const test = crypto.getRandomValues(new Uint8Array(32));
+                if (!await api.verify(pubs[i], test, await api.sign(parts[i], test)))
+                  throw new Error("Mismatched key pair");
+              }
+            })
+          );
+          return save(suite, visibility, parts, !secret || extractable === true, pubs);
+        }
+        return { read, keys: { generate, exportKey, importKey, isKey: (key) => data.has(key) } };
+      };
+    }
+  });
+
+  // src/recipient.js
+  var require_recipient = __commonJS({
+    "src/recipient.js"(exports, module) {
+      var { algorithms, keyFormats, usages } = require_native_crypto();
+      var { suites, agreement } = require_suites();
+      var operations = require_operations();
+      var { visibility: keyVisibility, purpose: keyPurpose } = require_key_roles();
+      var { text, encode, decode, concat: concat2 } = require_bytes();
+      var prefixes = Object.freeze({ TEXT: "sfetr1", WRAPPED_KEY: "sfetw1" });
+      async function mac(key, bytes) {
+        const hmac = await crypto.subtle.importKey(
+          keyFormats.RAW,
+          key,
+          { name: algorithms.HMAC, hash: algorithms.SHA_256 },
+          false,
+          [operations.SIGN]
+        );
+        return crypto.subtle.sign(algorithms.HMAC, hmac, bytes);
+      }
+      async function deriveKey(bytes, salt, info) {
+        if (info.length > 1024) {
+          const prk = await mac(salt, bytes);
+          const raw = await mac(prk, concat2(info, Uint8Array.of(1)));
+          return crypto.subtle.importKey(keyFormats.RAW, raw, algorithms.AES_GCM, false, [
+            operations.ENCRYPT,
+            operations.DECRYPT
+          ]);
+        }
+        const base = await crypto.subtle.importKey(keyFormats.RAW, bytes, algorithms.HKDF, false, [usages.DERIVE_KEY]);
+        return crypto.subtle.deriveKey(
+          { name: algorithms.HKDF, hash: algorithms.SHA_256, salt, info },
+          base,
+          { name: algorithms.AES_GCM, length: 256 },
+          false,
+          [operations.ENCRYPT, operations.DECRYPT]
+        );
+      }
+      async function encapsulate(api, suite, pub) {
+        if (!agreement.has(suite)) return api.encapsulate(pub);
+        const pair = await api.generate();
+        return { ciphertext: pair.publicKey, sharedKey: await api.derive(pair.privateKey, pub) };
+      }
+      function checkCiphertext(suite, bytes) {
+        const sizes = { [suites.XWING_10]: 1120, [suites.ML_KEM_768]: 1088 };
+        if (sizes[suite] && bytes.length !== sizes[suite]) throw new Error("Invalid encapsulation");
+      }
+      module.exports = function recipient(read, resolve) {
+        async function apiFor(key) {
+          return (await resolve(key.suite))[0].api;
+        }
+        async function seal(prefix, key, bytes) {
+          const {
+            parts: [pub]
+          } = read(key, keyVisibility.PUBLIC, keyPurpose.RECIPIENT);
+          const { ciphertext, sharedKey } = await encapsulate(await apiFor(key), key.suite, pub);
+          const iv = crypto.getRandomValues(new Uint8Array(12));
+          const header = [prefix, key.suite, encode(ciphertext), encode(iv)].join(".");
+          const additionalData = text(header);
+          const secret = await deriveKey(sharedKey, iv, additionalData);
+          const body = await crypto.subtle.encrypt({ name: algorithms.AES_GCM, iv, additionalData }, secret, bytes);
+          return header + "." + encode(new Uint8Array(body));
+        }
+        async function open(prefix, key, record) {
+          const {
+            parts: [priv]
+          } = read(key, keyVisibility.PRIVATE, keyPurpose.RECIPIENT);
+          const api = await apiFor(key);
+          try {
+            const fields = record.split(".");
+            if (fields.length !== 5 || fields[0] !== prefix || fields[1] !== key.suite)
+              throw new Error("Invalid header");
+            const [enc, iv, body] = fields.slice(2).map(decode);
+            if (iv.length !== 12 || body.length < 16) throw new Error("Invalid length");
+            if (prefix === prefixes.WRAPPED_KEY && body.length !== 48) throw new Error("Invalid wrapped key");
+            checkCiphertext(key.suite, enc);
+            const shared = agreement.has(key.suite) ? await api.derive(priv, enc) : await api.decapsulate(priv, enc);
+            const additionalData = text(fields.slice(0, 4).join("."));
+            const secret = await deriveKey(shared, iv, additionalData);
+            return new Uint8Array(
+              await crypto.subtle.decrypt({ name: algorithms.AES_GCM, iv, additionalData }, secret, body)
+            );
+          } catch {
+            throw new Error("Cannot open recipient record");
+          }
+        }
+        async function derive(priv, pub, salt, context) {
+          const a = read(priv, keyVisibility.PRIVATE, keyPurpose.RECIPIENT);
+          const b = read(pub, keyVisibility.PUBLIC, keyPurpose.RECIPIENT);
+          if (!agreement.has(priv.suite) || priv.suite !== pub.suite) throw new Error("Curve mismatch");
+          if (!ArrayBuffer.isView(salt) || salt.BYTES_PER_ELEMENT !== 1 || !salt.length || !context)
+            throw new Error("Salt and context required");
+          const info = text(context);
+          const nonce = new Uint8Array(salt);
+          const api = await apiFor(priv);
+          return deriveKey(await api.derive(a.parts[0], b.parts[0]), nonce, info);
+        }
+        const kem = {
+          async encapsulate(key) {
+            const state = read(key, keyVisibility.PUBLIC, keyPurpose.RECIPIENT);
+            if (key.suite !== suites.ML_KEM_768) throw new TypeError("ML-KEM required");
+            return (await apiFor(key)).encapsulate(state.parts[0]);
+          },
+          async decapsulate(key, ciphertext) {
+            const state = read(key, keyVisibility.PRIVATE, keyPurpose.RECIPIENT);
+            if (key.suite !== suites.ML_KEM_768) throw new TypeError("ML-KEM required");
+            checkCiphertext(key.suite, ciphertext);
+            return (await apiFor(key)).decapsulate(state.parts[0], ciphertext);
+          }
+        };
+        return {
+          kem,
+          agreement: { derive },
+          recipient: {
+            async encrypt(key, message) {
+              return seal(prefixes.TEXT, key, text(message));
+            },
+            async decrypt(key, record) {
+              return new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(
+                await open(prefixes.TEXT, key, record)
+              );
+            },
+            async wrap(key, bytes) {
+              if (!ArrayBuffer.isView(bytes) || bytes.BYTES_PER_ELEMENT !== 1 || bytes.length !== 32)
+                throw new Error("Expected AES-256 bytes");
+              return seal(prefixes.WRAPPED_KEY, key, new Uint8Array(bytes));
+            },
+            unwrap: (key, record) => open(prefixes.WRAPPED_KEY, key, record)
+          }
+        };
+      };
+    }
+  });
+
+  // src/signatures.js
+  var require_signatures = __commonJS({
+    "src/signatures.js"(exports, module) {
+      var { suites } = require_suites();
+      var { visibility: keyVisibility, purpose: keyPurpose } = require_key_roles();
+      var { text, encode, decode, concat: concat2 } = require_bytes();
+      var dualHeader = "sfets1." + suites.DUAL_1;
+      var dualDomain = text("sfet-" + suites.DUAL_1 + "\0");
+      function frame(bytes) {
+        const length = new Uint8Array(4);
+        new DataView(length.buffer).setUint32(0, bytes.length);
+        return concat2(length, bytes);
+      }
+      function payload(suite, pubs, message) {
+        if (suite !== suites.DUAL_1) return text(message);
+        return concat2(dualDomain, ...pubs.map(frame), text(message));
+      }
+      module.exports = function signatures(read, resolve) {
+        async function sign(key, message) {
+          const { parts, publicParts } = read(key, keyVisibility.PRIVATE, keyPurpose.SIGNATURE);
+          const input = payload(key.suite, publicParts, message);
+          const selected = await resolve(key.suite);
+          const result = await Promise.all(selected.map(({ api }, i) => api.sign(parts[i], input)));
+          const encoded = result.map(encode).join(".");
+          return key.suite === suites.DUAL_1 ? dualHeader + "." + encoded : encoded;
+        }
+        async function verify(key, message, signature) {
+          const { parts } = read(key, keyVisibility.PUBLIC, keyPurpose.SIGNATURE);
+          const input = payload(key.suite, parts, message);
+          const selected = await resolve(key.suite);
+          if (typeof signature !== "string") return false;
+          const fields = signature.split(".");
+          if (key.suite === suites.DUAL_1 && fields.splice(0, 2).join(".") !== dualHeader) return false;
+          if (fields.length !== parts.length) return false;
+          try {
+            const checks = await Promise.all(
+              selected.map(({ api }, i) => api.verify(parts[i], input, decode(fields[i])))
+            );
+            return checks.every((ok) => ok === true);
+          } catch {
+            return false;
+          }
+        }
+        return { sign, verify };
+      };
+    }
+  });
+
+  // src/migration.js
+  var require_migration = __commonJS({
+    "src/migration.js"(exports, module) {
+      var { algorithms, keyFormats } = require_native_crypto();
+      var { suites } = require_suites();
+      var operations = require_operations();
+      var { visibility: keyVisibility } = require_key_roles();
+      var formats = Object.freeze({ RSA: "rsa", SEALED: "sealed", RECIPIENT: "recipient", CBC: "cbc", GCM: "gcm" });
+      var encodings = Object.freeze({ UTF8: "utf8", BASE64: "base64" });
+      var exposures = Object.freeze({
+        NONE: "none",
+        CLASSICAL: "classical",
+        POST_QUANTUM: "post-quantum",
+        HYBRID: "hybrid"
+      });
+      var encoder = new TextEncoder();
+      var recipientSuites = [suites.XWING_10, suites.ML_KEM_768, suites.X25519, suites.P256, suites.P384];
+      var supportedFormats = /* @__PURE__ */ new Set([...recipientSuites, formats.RSA]);
+      var publicKeyStart = "-----BEGIN PUBLIC KEY-----";
+      var publicKeyEnd = "-----END PUBLIC KEY-----";
+      var classical = /* @__PURE__ */ new Set([suites.X25519, suites.P256, suites.P384, formats.RSA]);
+      function snapshot(recipients) {
+        const seen = /* @__PURE__ */ new Set();
+        return recipients.map(({ id, keys, minimum, allow }) => {
+          if (typeof id !== "string" || !id.trim() || seen.has(id)) throw new Error("Unique recipient IDs required");
+          seen.add(id);
+          return { id, keys: { ...keys }, minimum, allow };
+        });
+      }
+      async function acceptsRsa(pem) {
+        if (typeof pem !== "string" || !pem.startsWith(publicKeyStart)) return false;
+        try {
+          const body = pem.replace(publicKeyStart, "").replace(publicKeyEnd, "");
+          await crypto.subtle.importKey(
+            keyFormats.SPKI,
+            Uint8Array.from(atob(body), (c) => c.codePointAt(0)),
+            { name: algorithms.RSA_OAEP, hash: algorithms.SHA_256 },
+            false,
+            [operations.ENCRYPT]
+          );
+          return true;
+        } catch {
+          return false;
+        }
+      }
+      async function routeFor(client, supported, { id, keys, minimum, allow }) {
+        const eligible = recipientSuites.filter((format2) => {
+          const key = keys[format2];
+          return supported.has(format2) && client.keys.isKey(key) && key.suite === format2 && key.visibility === keyVisibility.PUBLIC;
+        });
+        if (await acceptsRsa(keys[formats.RSA])) eligible.push(formats.RSA);
+        const blocked = (reason) => ({ id, eligible, format: null, ready: false, reason });
+        if (minimum !== void 0 && !supportedFormats.has(minimum)) return blocked("Unknown minimum");
+        if (Object.hasOwn(keys, suites.XWING_10) && !eligible.includes(suites.XWING_10))
+          return blocked("Hybrid route unavailable");
+        const format = eligible.includes(suites.XWING_10) ? suites.XWING_10 : allow;
+        if (!eligible.includes(format)) return blocked("Missing trusted key, permission or provider");
+        if (minimum && minimum !== format && format !== suites.XWING_10) return blocked("Pinned format unavailable");
+        return { id, eligible, format, ready: true, reason: "Trusted route available" };
+      }
+      function summarize(routes) {
+        const legacyCount = routes.filter((r) => classical.has(r.format)).length;
+        const blockedCount = routes.filter((r) => !r.ready).length;
+        let exposure = exposures.NONE;
+        if (legacyCount) exposure = exposures.CLASSICAL;
+        else if (routes.some((r) => r.format === suites.ML_KEM_768)) exposure = exposures.POST_QUANTUM;
+        else if (routes.some((r) => r.ready)) exposure = exposures.HYBRID;
+        return { routes, legacyCount, blockedCount, exposure };
+      }
+      async function readClassic(client, { format, key, record, parameter }) {
+        const mode = client.aes[format];
+        mode.validateKey(key);
+        const cbc = format === formats.CBC;
+        const iv = parameter ?? (cbc ? mode.NULL_IV : void 0);
+        if (cbc) mode.validateIv(iv);
+        else mode.validateNonce(iv);
+        const legacyLength = cbc ? 16 : 12;
+        const bytes = iv.length === legacyLength ? encoder.encode(iv) : Uint8Array.from(iv.match(/../g), (part) => Number.parseInt(part, 16));
+        const aesKey = await crypto.subtle.importKey(keyFormats.RAW, encoder.encode(key), mode.algorithm, false, [
+          operations.DECRYPT
+        ]);
+        const ciphertext = Uint8Array.from(atob(record), (c) => c.codePointAt(0));
+        const plain = await crypto.subtle.decrypt({ name: mode.algorithm, iv: bytes }, aesKey, ciphertext);
+        return new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(plain);
+      }
+      async function read(client, { format, key, record, parameter, trustedDigest }) {
+        if (format === formats.RECIPIENT) return client.recipient.decrypt(key, record);
+        if (format === formats.SEALED) return client.aes.open(key, record);
+        if (format === formats.RSA) return client.rsa.decryptExact(key, record);
+        if (format === formats.GCM) return readClassic(client, { format, key, record, parameter });
+        if (format !== formats.CBC) throw new Error("Unknown source format");
+        if (!/^[0-9a-f]{64}$/.test(trustedDigest)) throw new Error("Trusted plaintext digest required");
+        const text = await readClassic(client, { format, key, record, parameter });
+        const hash = new Uint8Array(await crypto.subtle.digest(algorithms.SHA_256, encoder.encode(text)));
+        const digest = Array.from(hash, (b) => b.toString(16).padStart(2, "0")).join("");
+        if (digest !== trustedDigest) throw new Error("Integrity check failed");
+        return text;
+      }
+      async function recover(client, { format, key, record, encoding }) {
+        if (format === formats.RECIPIENT) return client.recipient.unwrap(key, record);
+        if (format === formats.SEALED) {
+          if (key?.algorithm?.name !== algorithms.AES_GCM) throw new Error("AES-GCM key required");
+          return new Uint8Array(await crypto.subtle.exportKey(keyFormats.RAW, key));
+        }
+        if (format !== formats.RSA) throw new Error("Unknown key format");
+        const text = await client.rsa.decryptExact(key, record);
+        if (encoding === encodings.UTF8) return encoder.encode(text);
+        if (encoding !== encodings.BASE64 || btoa(atob(text)) !== text) throw new Error("Key encoding mismatch");
+        return Uint8Array.from(atob(text), (c) => c.codePointAt(0));
+      }
+      async function checkSample(client, bytes, sample) {
+        if (bytes.length !== 32) throw new Error("Expected 256-bit key");
+        const key = await crypto.subtle.importKey(keyFormats.RAW, bytes, algorithms.AES_GCM, false, [
+          operations.DECRYPT
+        ]);
+        await client.aes.open(key, sample);
+      }
+      module.exports = function migration(client) {
+        async function plan(recipients) {
+          const entries = snapshot(recipients);
+          const capabilities = await client.capabilities();
+          const supported = new Set(
+            capabilities.filter((c) => c.available && c.operation === operations.ENCRYPT).map((c) => c.suite)
+          );
+          return summarize(await Promise.all(entries.map((entry) => routeFor(client, supported, entry))));
+        }
+        async function deliver(recipients, text) {
+          if (typeof text !== "string" || /[\uD800-\uDFFF]/u.test(text)) throw new Error("Valid text required");
+          const entries = snapshot(recipients);
+          const report = await plan(entries);
+          if (report.blockedCount) throw new Error("Blocked recipient");
+          const deliveries = await Promise.all(
+            report.routes.map(async ({ id, format }, i) => {
+              const key = entries[i].keys[format];
+              if (format === formats.RSA) {
+                if (text.startsWith("\uFEFF"))
+                  throw new Error("Legacy RSA readers strip the initial byte order mark");
+                const limit = Math.ceil(client.rsa.inspectKey(key).bits / 8) - 66;
+                if (encoder.encode(text).length > limit) throw new Error("RSA-OAEP byte limit exceeded");
+                return { id, format, record: await client.rsa.encrypt(key, text) };
+              }
+              return { id, format, record: await client.recipient.encrypt(key, text) };
+            })
+          );
+          return { ...report, deliveries };
+        }
+        async function verifyDelivery({ record, format }, privateKey, expected) {
+          if (format === formats.RSA) return await client.rsa.decrypt(privateKey, record) === expected;
+          if (privateKey?.suite !== format) throw new Error("Unexpected delivery format");
+          return await client.recipient.decrypt(privateKey, record) === expected;
+        }
+        async function reEncrypt(source, { publicKey, privateKey, sealedKey }) {
+          if (sealedKey && (publicKey || privateKey)) throw new Error("Ambiguous migration target");
+          const text = await read(client, source);
+          const record = sealedKey ? await client.aes.seal(sealedKey, text) : await client.recipient.encrypt(publicKey, text);
+          const check = sealedKey ? await client.aes.open(sealedKey, record) : await client.recipient.decrypt(privateKey, record);
+          if (check !== text) throw new Error("Recovery mismatch");
+          return { record, verified: true };
+        }
+        async function rewrap(source, { publicKey, privateKey }, sample) {
+          const bytes = await recover(client, source);
+          await checkSample(client, bytes, sample);
+          const record = await client.recipient.wrap(publicKey, bytes);
+          await checkSample(client, await client.recipient.unwrap(privateKey, record), sample);
+          return { record, verified: true };
+        }
+        return { formats, encodings, plan, deliver, verifyDelivery, reEncrypt, rewrap };
+      };
+    }
+  });
+
+  // src/sealed-message.js
+  var require_sealed_message = __commonJS({
+    "src/sealed-message.js"(exports, module) {
+      var format = "sfet1";
+      var header = new TextEncoder().encode(format);
+      var nonceSize = 12;
+      var tagSize = 16;
+      async function generateKey({ extractable = false } = {}) {
+        if (typeof extractable !== "boolean") throw new TypeError("extractable must be a boolean");
+        return globalThis.crypto.subtle.generateKey({ name: "AES-GCM", length: 256 }, extractable, ["encrypt", "decrypt"]);
+      }
+      function checkKey(key) {
+        if (key?.algorithm?.name !== "AES-GCM" || key.algorithm.length !== 256) {
+          throw new TypeError("An AES-256-GCM CryptoKey is required");
+        }
+      }
+      function parameters(iv) {
+        return { name: "AES-GCM", iv, additionalData: header, tagLength: tagSize * 8 };
+      }
+      function encode(bytes) {
+        let binary = "";
+        for (let offset = 0; offset < bytes.length; offset += 8192) {
+          binary += String.fromCodePoint(...bytes.subarray(offset, offset + 8192));
+        }
+        return btoa(binary);
+      }
+      async function seal(key, plaintext) {
+        checkKey(key);
+        if (typeof plaintext !== "string") throw new TypeError("Plaintext must be a string");
+        if (/[\uD800-\uDFFF]/u.test(plaintext)) throw new TypeError("Plaintext contains an unpaired surrogate");
+        const nonce = globalThis.crypto.getRandomValues(new Uint8Array(nonceSize));
+        const encrypted = await globalThis.crypto.subtle.encrypt(parameters(nonce), key, new TextEncoder().encode(plaintext));
+        const payload = new Uint8Array(nonceSize + encrypted.byteLength);
+        payload.set(nonce);
+        payload.set(new Uint8Array(encrypted), nonceSize);
+        return format + "." + encode(payload);
+      }
+      function decodePayload(message) {
+        if (typeof message !== "string" || !message.startsWith(format + ".")) {
+          throw new Error("Unsupported sealed message format");
+        }
+        const encoded = message.slice(format.length + 1);
+        let binary;
+        try {
+          binary = atob(encoded);
+        } catch {
+          throw new Error("Invalid sealed message encoding");
+        }
+        if (binary.length < nonceSize + tagSize || btoa(binary) !== encoded) {
+          throw new Error("Invalid sealed message encoding");
+        }
+        return Uint8Array.from(binary, (char) => char.codePointAt(0));
+      }
+      function extractIv(message) {
+        return decodePayload(message).subarray(0, nonceSize);
+      }
+      function extractCiphertext(message) {
+        return decodePayload(message).subarray(nonceSize, -tagSize);
+      }
+      function extractTag(message) {
+        return decodePayload(message).subarray(-tagSize);
+      }
+      async function open(key, message) {
+        checkKey(key);
+        const payload = decodePayload(message);
+        const decrypted = await globalThis.crypto.subtle.decrypt(
+          parameters(payload.subarray(0, nonceSize)),
+          key,
+          payload.subarray(nonceSize)
+        );
+        return new TextDecoder("utf-8", { ignoreBOM: true }).decode(decrypted);
+      }
+      module.exports = { generateKey, seal, open, extractIv, extractCiphertext, extractTag };
+    }
+  });
+
+  // src/security.aes.js
+  var require_security_aes = __commonJS({
+    "src/security.aes.js"(exports, module) {
+      var INVALID_IV_ERROR = "Invalid iv, 32 hex digits or a legacy 16-character string required";
+      var INVALID_KEY_ERROR = "Invalid key, 32-character string required";
+      var INVALID_GCM_NONCE_ERROR = "Invalid nonce, 24 hex digits or a legacy 12-character string required";
+      var NULL_IV = "0000000000000000";
+      function randomHex(byteLength) {
+        const bytes = globalThis.crypto.getRandomValues(new Uint8Array(byteLength));
+        return Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
+      }
+      function parameterBytes(value, legacyLength) {
+        if (value.length === legacyLength) return new TextEncoder().encode(value);
+        return Uint8Array.from(value.match(/../g), (pair) => Number.parseInt(pair, 16));
+      }
+      var cbc = {
+        INVALID_IV_ERROR,
+        INVALID_KEY_ERROR,
+        NULL_IV,
+        algorithm: "AES-CBC",
+        encrypt: async function(key, message, iv) {
+          cbc.validateKey(key);
+          cbc.validateIv(iv);
+          if (message === null || message === void 0) {
+            throw new TypeError('The "data" argument must be a string');
+          }
+          const keyBytes = new TextEncoder().encode(key);
+          const ivBytes = parameterBytes(iv, 16);
+          const cryptoKey = await globalThis.crypto.subtle.importKey(
+            "raw",
+            keyBytes,
+            { name: "AES-CBC" },
+            false,
+            ["encrypt"]
+          );
+          const msgBytes = new TextEncoder().encode(message);
+          const encrypted = await globalThis.crypto.subtle.encrypt(
+            { name: "AES-CBC", iv: ivBytes },
+            cryptoKey,
+            msgBytes
+          );
+          return btoa(String.fromCodePoint(...new Uint8Array(encrypted)));
+        },
+        decrypt: async function(key, message, iv) {
+          if (!iv) {
+            console.warn("Legacy AES-CBC decryption without an IV uses a fixed IV. The security of this ciphertext is not guaranteed.");
+            iv = NULL_IV;
+          }
+          cbc.validateKey(key);
+          cbc.validateIv(iv);
+          const keyBytes = new TextEncoder().encode(key);
+          const ivBytes = parameterBytes(iv, 16);
+          const cryptoKey = await globalThis.crypto.subtle.importKey(
+            "raw",
+            keyBytes,
+            { name: "AES-CBC" },
+            false,
+            ["decrypt"]
+          );
+          let msgBytes;
+          try {
+            msgBytes = Uint8Array.from(atob(message), (c) => c.codePointAt(0));
+          } catch (err) {
+            throw new Error(err.message || "AES-CBC decryption failed (invalid ciphertext)");
+          }
+          const decrypted = await globalThis.crypto.subtle.decrypt(
+            { name: "AES-CBC", iv: ivBytes },
+            cryptoKey,
+            msgBytes
+          );
+          return new TextDecoder().decode(decrypted);
+        },
+        generateIv: function() {
+          return randomHex(16);
+        },
+        validateIv: function(iv) {
+          if (typeof iv !== "string" || iv.length !== 16 && !/^[0-9a-f]{32}$/i.test(iv)) {
+            throw new Error(cbc.INVALID_IV_ERROR);
+          }
+        },
+        validateKey: function(key) {
+          if (key?.length != 32) {
+            throw new Error(cbc.INVALID_KEY_ERROR);
+          }
+        }
+      };
+      var gcm = {
+        INVALID_KEY_ERROR,
+        INVALID_NONCE_ERROR: INVALID_GCM_NONCE_ERROR,
+        algorithm: "AES-GCM",
+        encrypt: async function(key, message, nonce) {
+          gcm.validateKey(key);
+          gcm.validateNonce(nonce);
+          if (message === null || message === void 0) {
+            throw new TypeError('The "data" argument must be a string');
+          }
+          const keyBytes = new TextEncoder().encode(key);
+          const nonceBytes = parameterBytes(nonce, 12);
+          const cryptoKey = await globalThis.crypto.subtle.importKey(
+            "raw",
+            keyBytes,
+            { name: "AES-GCM" },
+            false,
+            ["encrypt"]
+          );
+          const msgBytes = new TextEncoder().encode(message);
+          const encrypted = await globalThis.crypto.subtle.encrypt(
+            { name: "AES-GCM", iv: nonceBytes, tagLength: 128 },
+            cryptoKey,
+            msgBytes
+          );
+          return btoa(String.fromCodePoint(...new Uint8Array(encrypted)));
+        },
+        decrypt: async function(key, message, nonce) {
+          gcm.validateKey(key);
+          gcm.validateNonce(nonce);
+          const keyBytes = new TextEncoder().encode(key);
+          const nonceBytes = parameterBytes(nonce, 12);
+          const cryptoKey = await globalThis.crypto.subtle.importKey(
+            "raw",
+            keyBytes,
+            { name: "AES-GCM" },
+            false,
+            ["decrypt"]
+          );
+          let msgBytes;
+          try {
+            msgBytes = Uint8Array.from(atob(message), (c) => c.codePointAt(0));
+          } catch (err) {
+            throw new Error(err.message || "AES-GCM decryption failed (invalid ciphertext)");
+          }
+          try {
+            const decrypted = await globalThis.crypto.subtle.decrypt(
+              { name: "AES-GCM", iv: nonceBytes, tagLength: 128 },
+              cryptoKey,
+              msgBytes
+            );
+            return new TextDecoder().decode(decrypted);
+          } catch (err) {
+            throw new Error(err.message || "AES-GCM decryption failed (authentication error)");
+          }
+        },
+        generateNonce: function() {
+          return randomHex(12);
+        },
+        validateNonce: function(nonce) {
+          if (typeof nonce !== "string" || nonce.length !== 12 && !/^[0-9a-f]{24}$/i.test(nonce)) {
+            throw new Error(gcm.INVALID_NONCE_ERROR);
+          }
+        },
+        validateKey: function(key) {
+          if (key?.length != 32) {
+            throw new Error(gcm.INVALID_KEY_ERROR);
+          }
+        }
+      };
+      module.exports = { ...require_sealed_message(), cbc, gcm };
+    }
+  });
+
+  // node_modules/crypt/crypt.js
+  var require_crypt = __commonJS({
+    "node_modules/crypt/crypt.js"(exports, module) {
+      (function() {
+        var base64map = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/", crypt = {
+          // Bit-wise rotation left
+          rotl: function(n, b) {
+            return n << b | n >>> 32 - b;
+          },
+          // Bit-wise rotation right
+          rotr: function(n, b) {
+            return n << 32 - b | n >>> b;
+          },
+          // Swap big-endian to little-endian and vice versa
+          endian: function(n) {
+            if (n.constructor == Number) {
+              return crypt.rotl(n, 8) & 16711935 | crypt.rotl(n, 24) & 4278255360;
+            }
+            for (var i = 0; i < n.length; i++)
+              n[i] = crypt.endian(n[i]);
+            return n;
+          },
+          // Generate an array of any length of random bytes
+          randomBytes: function(n) {
+            for (var bytes = []; n > 0; n--)
+              bytes.push(Math.floor(Math.random() * 256));
+            return bytes;
+          },
+          // Convert a byte array to big-endian 32-bit words
+          bytesToWords: function(bytes) {
+            for (var words = [], i = 0, b = 0; i < bytes.length; i++, b += 8)
+              words[b >>> 5] |= bytes[i] << 24 - b % 32;
+            return words;
+          },
+          // Convert big-endian 32-bit words to a byte array
+          wordsToBytes: function(words) {
+            for (var bytes = [], b = 0; b < words.length * 32; b += 8)
+              bytes.push(words[b >>> 5] >>> 24 - b % 32 & 255);
+            return bytes;
+          },
+          // Convert a byte array to a hex string
+          bytesToHex: function(bytes) {
+            for (var hex = [], i = 0; i < bytes.length; i++) {
+              hex.push((bytes[i] >>> 4).toString(16));
+              hex.push((bytes[i] & 15).toString(16));
+            }
+            return hex.join("");
+          },
+          // Convert a hex string to a byte array
+          hexToBytes: function(hex) {
+            for (var bytes = [], c = 0; c < hex.length; c += 2)
+              bytes.push(parseInt(hex.substr(c, 2), 16));
+            return bytes;
+          },
+          // Convert a byte array to a base-64 string
+          bytesToBase64: function(bytes) {
+            for (var base64 = [], i = 0; i < bytes.length; i += 3) {
+              var triplet = bytes[i] << 16 | bytes[i + 1] << 8 | bytes[i + 2];
+              for (var j = 0; j < 4; j++)
+                if (i * 8 + j * 6 <= bytes.length * 8)
+                  base64.push(base64map.charAt(triplet >>> 6 * (3 - j) & 63));
+                else
+                  base64.push("=");
+            }
+            return base64.join("");
+          },
+          // Convert a base-64 string to a byte array
+          base64ToBytes: function(base64) {
+            base64 = base64.replace(/[^A-Z0-9+\/]/ig, "");
+            for (var bytes = [], i = 0, imod4 = 0; i < base64.length; imod4 = ++i % 4) {
+              if (imod4 == 0) continue;
+              bytes.push((base64map.indexOf(base64.charAt(i - 1)) & Math.pow(2, -2 * imod4 + 8) - 1) << imod4 * 2 | base64map.indexOf(base64.charAt(i)) >>> 6 - imod4 * 2);
+            }
+            return bytes;
+          }
+        };
+        module.exports = crypt;
+      })();
+    }
+  });
+
+  // node_modules/charenc/charenc.js
+  var require_charenc = __commonJS({
+    "node_modules/charenc/charenc.js"(exports, module) {
+      var charenc = {
+        // UTF-8 encoding
+        utf8: {
+          // Convert a string to a byte array
+          stringToBytes: function(str) {
+            return charenc.bin.stringToBytes(unescape(encodeURIComponent(str)));
+          },
+          // Convert a byte array to a string
+          bytesToString: function(bytes) {
+            return decodeURIComponent(escape(charenc.bin.bytesToString(bytes)));
+          }
+        },
+        // Binary encoding
+        bin: {
+          // Convert a string to a byte array
+          stringToBytes: function(str) {
+            for (var bytes = [], i = 0; i < str.length; i++)
+              bytes.push(str.charCodeAt(i) & 255);
+            return bytes;
+          },
+          // Convert a byte array to a string
+          bytesToString: function(bytes) {
+            for (var str = [], i = 0; i < bytes.length; i++)
+              str.push(String.fromCharCode(bytes[i]));
+            return str.join("");
+          }
+        }
+      };
+      module.exports = charenc;
+    }
+  });
+
+  // node_modules/is-buffer/index.js
+  var require_is_buffer = __commonJS({
+    "node_modules/is-buffer/index.js"(exports, module) {
+      module.exports = function(obj) {
+        return obj != null && (isBuffer(obj) || isSlowBuffer(obj) || !!obj._isBuffer);
+      };
+      function isBuffer(obj) {
+        return !!obj.constructor && typeof obj.constructor.isBuffer === "function" && obj.constructor.isBuffer(obj);
+      }
+      function isSlowBuffer(obj) {
+        return typeof obj.readFloatLE === "function" && typeof obj.slice === "function" && isBuffer(obj.slice(0, 0));
+      }
+    }
+  });
+
+  // node_modules/md5/md5.js
+  var require_md5 = __commonJS({
+    "node_modules/md5/md5.js"(exports, module) {
+      (function() {
+        var crypt = require_crypt(), utf8 = require_charenc().utf8, isBuffer = require_is_buffer(), bin = require_charenc().bin, md52 = function(message, options) {
+          if (message.constructor == String)
+            if (options && options.encoding === "binary")
+              message = bin.stringToBytes(message);
+            else
+              message = utf8.stringToBytes(message);
+          else if (isBuffer(message))
+            message = Array.prototype.slice.call(message, 0);
+          else if (!Array.isArray(message) && message.constructor !== Uint8Array)
+            message = message.toString();
+          var m = crypt.bytesToWords(message), l = message.length * 8, a = 1732584193, b = -271733879, c = -1732584194, d = 271733878;
+          for (var i = 0; i < m.length; i++) {
+            m[i] = (m[i] << 8 | m[i] >>> 24) & 16711935 | (m[i] << 24 | m[i] >>> 8) & 4278255360;
+          }
+          m[l >>> 5] |= 128 << l % 32;
+          m[(l + 64 >>> 9 << 4) + 14] = l;
+          var FF = md52._ff, GG = md52._gg, HH = md52._hh, II = md52._ii;
+          for (var i = 0; i < m.length; i += 16) {
+            var aa = a, bb = b, cc = c, dd = d;
+            a = FF(a, b, c, d, m[i + 0], 7, -680876936);
+            d = FF(d, a, b, c, m[i + 1], 12, -389564586);
+            c = FF(c, d, a, b, m[i + 2], 17, 606105819);
+            b = FF(b, c, d, a, m[i + 3], 22, -1044525330);
+            a = FF(a, b, c, d, m[i + 4], 7, -176418897);
+            d = FF(d, a, b, c, m[i + 5], 12, 1200080426);
+            c = FF(c, d, a, b, m[i + 6], 17, -1473231341);
+            b = FF(b, c, d, a, m[i + 7], 22, -45705983);
+            a = FF(a, b, c, d, m[i + 8], 7, 1770035416);
+            d = FF(d, a, b, c, m[i + 9], 12, -1958414417);
+            c = FF(c, d, a, b, m[i + 10], 17, -42063);
+            b = FF(b, c, d, a, m[i + 11], 22, -1990404162);
+            a = FF(a, b, c, d, m[i + 12], 7, 1804603682);
+            d = FF(d, a, b, c, m[i + 13], 12, -40341101);
+            c = FF(c, d, a, b, m[i + 14], 17, -1502002290);
+            b = FF(b, c, d, a, m[i + 15], 22, 1236535329);
+            a = GG(a, b, c, d, m[i + 1], 5, -165796510);
+            d = GG(d, a, b, c, m[i + 6], 9, -1069501632);
+            c = GG(c, d, a, b, m[i + 11], 14, 643717713);
+            b = GG(b, c, d, a, m[i + 0], 20, -373897302);
+            a = GG(a, b, c, d, m[i + 5], 5, -701558691);
+            d = GG(d, a, b, c, m[i + 10], 9, 38016083);
+            c = GG(c, d, a, b, m[i + 15], 14, -660478335);
+            b = GG(b, c, d, a, m[i + 4], 20, -405537848);
+            a = GG(a, b, c, d, m[i + 9], 5, 568446438);
+            d = GG(d, a, b, c, m[i + 14], 9, -1019803690);
+            c = GG(c, d, a, b, m[i + 3], 14, -187363961);
+            b = GG(b, c, d, a, m[i + 8], 20, 1163531501);
+            a = GG(a, b, c, d, m[i + 13], 5, -1444681467);
+            d = GG(d, a, b, c, m[i + 2], 9, -51403784);
+            c = GG(c, d, a, b, m[i + 7], 14, 1735328473);
+            b = GG(b, c, d, a, m[i + 12], 20, -1926607734);
+            a = HH(a, b, c, d, m[i + 5], 4, -378558);
+            d = HH(d, a, b, c, m[i + 8], 11, -2022574463);
+            c = HH(c, d, a, b, m[i + 11], 16, 1839030562);
+            b = HH(b, c, d, a, m[i + 14], 23, -35309556);
+            a = HH(a, b, c, d, m[i + 1], 4, -1530992060);
+            d = HH(d, a, b, c, m[i + 4], 11, 1272893353);
+            c = HH(c, d, a, b, m[i + 7], 16, -155497632);
+            b = HH(b, c, d, a, m[i + 10], 23, -1094730640);
+            a = HH(a, b, c, d, m[i + 13], 4, 681279174);
+            d = HH(d, a, b, c, m[i + 0], 11, -358537222);
+            c = HH(c, d, a, b, m[i + 3], 16, -722521979);
+            b = HH(b, c, d, a, m[i + 6], 23, 76029189);
+            a = HH(a, b, c, d, m[i + 9], 4, -640364487);
+            d = HH(d, a, b, c, m[i + 12], 11, -421815835);
+            c = HH(c, d, a, b, m[i + 15], 16, 530742520);
+            b = HH(b, c, d, a, m[i + 2], 23, -995338651);
+            a = II(a, b, c, d, m[i + 0], 6, -198630844);
+            d = II(d, a, b, c, m[i + 7], 10, 1126891415);
+            c = II(c, d, a, b, m[i + 14], 15, -1416354905);
+            b = II(b, c, d, a, m[i + 5], 21, -57434055);
+            a = II(a, b, c, d, m[i + 12], 6, 1700485571);
+            d = II(d, a, b, c, m[i + 3], 10, -1894986606);
+            c = II(c, d, a, b, m[i + 10], 15, -1051523);
+            b = II(b, c, d, a, m[i + 1], 21, -2054922799);
+            a = II(a, b, c, d, m[i + 8], 6, 1873313359);
+            d = II(d, a, b, c, m[i + 15], 10, -30611744);
+            c = II(c, d, a, b, m[i + 6], 15, -1560198380);
+            b = II(b, c, d, a, m[i + 13], 21, 1309151649);
+            a = II(a, b, c, d, m[i + 4], 6, -145523070);
+            d = II(d, a, b, c, m[i + 11], 10, -1120210379);
+            c = II(c, d, a, b, m[i + 2], 15, 718787259);
+            b = II(b, c, d, a, m[i + 9], 21, -343485551);
+            a = a + aa >>> 0;
+            b = b + bb >>> 0;
+            c = c + cc >>> 0;
+            d = d + dd >>> 0;
+          }
+          return crypt.endian([a, b, c, d]);
+        };
+        md52._ff = function(a, b, c, d, x, s, t) {
+          var n = a + (b & c | ~b & d) + (x >>> 0) + t;
+          return (n << s | n >>> 32 - s) + b;
+        };
+        md52._gg = function(a, b, c, d, x, s, t) {
+          var n = a + (b & d | c & ~d) + (x >>> 0) + t;
+          return (n << s | n >>> 32 - s) + b;
+        };
+        md52._hh = function(a, b, c, d, x, s, t) {
+          var n = a + (b ^ c ^ d) + (x >>> 0) + t;
+          return (n << s | n >>> 32 - s) + b;
+        };
+        md52._ii = function(a, b, c, d, x, s, t) {
+          var n = a + (c ^ (b | ~d)) + (x >>> 0) + t;
+          return (n << s | n >>> 32 - s) + b;
+        };
+        md52._blocksize = 16;
+        md52._digestsize = 16;
+        module.exports = function(message, options) {
+          if (message === void 0 || message === null)
+            throw new Error("Illegal argument " + message);
+          var digestbytes = crypt.wordsToBytes(md52(message, options));
+          return options && options.asBytes ? digestbytes : options && options.asString ? bin.bytesToString(digestbytes) : crypt.bytesToHex(digestbytes);
+        };
+      })();
+    }
+  });
+
+  // src/security.md5.js
+  var require_security_md5 = __commonJS({
+    "src/security.md5.js"(exports, module) {
+      var md52 = require_md5();
+      var hash = function(message) {
+        if (message === void 0 || message === null) {
+          throw new TypeError("Illegal argument undefined");
+        }
+        return md52(String(message));
+      };
+      module.exports = {
+        hash: async function(message) {
+          return hash(message);
+        },
+        hashSync: hash
+      };
     }
   });
 
@@ -5999,14 +7947,41 @@ ${PRIVATE_CLOSING}
     }
   });
 
+  // src/client.js
+  var require_client = __commonJS({
+    "src/client.js"(exports, module) {
+      var { suites } = require_suites();
+      var rsa = require_security_rsa();
+      var providers = require_providers();
+      var keyStore = require_keys();
+      var recipient = require_recipient();
+      var signatures = require_signatures();
+      var migration = require_migration();
+      module.exports = function library(node) {
+        function createClient({ providers: extras = [] } = {}) {
+          const { resolve, capabilities } = providers(extras, node);
+          const { keys, read } = keyStore(resolve);
+          const client = {
+            aes: require_security_aes(),
+            md5: require_security_md5(),
+            rsa: rsa.createRsa(),
+            sha256: require_security_sha256(),
+            utils: require_utils(),
+            keys,
+            capabilities,
+            signatures: signatures(read, resolve),
+            ...recipient(read, resolve)
+          };
+          client.migration = migration(client);
+          return Object.defineProperty(client, "suites", { value: suites, enumerable: true });
+        }
+        return Object.assign(createClient(), { createClient });
+      };
+    }
+  });
+
   // src/windowSfet.js
-  window.sfet = {
-    aes: require_security_aes(),
-    md5: require_security_md5(),
-    rsa: require_security_rsa(),
-    sha256: require_security_sha256(),
-    utils: require_utils()
-  };
+  window.sfet = require_client()();
 })();
 /*! Bundled license information:
 

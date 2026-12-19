@@ -1,6 +1,6 @@
 # Keeping keys and reading saved messages
 
-Use the [Node.js and browser examples](../README.md#try-it-in-nodejs) to encrypt your first message.
+Use the [Node.js and browser examples](quick-start.md#start-with-a-shared-aes-key) to encrypt your first message.
 
 ## What do I save?
 

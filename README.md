@@ -3,82 +3,67 @@
 ![](https://img.shields.io/badge/Coverage-100%25-83A603.svg?color=black&prefix=$coverage$)
 [![Known Vulnerabilities](https://snyk.io/test/github/therightstuff/simple-free-encryption-tool/badge.svg)](https://snyk.io/test/github/therightstuff/simple-free-encryption-tool)
 
-Easily encrypt and decrypt text in Node.js or a browser. Your server can encrypt a message and your browser can read it with the same secret key. Encryption happens wherever your code runs.
+Encrypt text in Node.js and open it in a browser, or send a private message to someone whose public key you trust. Simple Free Encryption Tool supports shared-key encryption with AES, public-key encryption with RSA and elliptic curves, post-quantum encryption with ML-KEM, and hybrid encryption with X-Wing. You can also sign messages, verify signatures and calculate checksums.
 
-**Try it without writing code.** Open the demo, enter a short message, and try encrypting it and reading it back. [GitHub HTML preview](https://htmlpreview.github.io/?https://github.com/therightstuff/simple-free-encryption-tool/blob/master/dist/index.html)
+The package helps you learn how these methods work and move an application to newer keys one recipient at a time. Cryptography runs locally. The new recipient and dual-signature formats are experimental. X-Wing requires the optional Noble provider.
 
-**Upgrading an existing app?** [Migration guide for users of 4.0.5](docs/usage.md#upgrading-from-405)
+## Guides
+
+- [Quick start](docs/quick-start.md) — Install the package and run the Node.js or browser examples. Start with AES alone, then try hybrid encryption.
+- [Cryptography 101](#cryptography-101) — Follow a private note from sender to reader and learn what each method protects.
+- [Choosing an algorithm](docs/algorithms/index.md) — Match a task to an algorithm, compare key strengths and explore the individual algorithm guides.
+- [Provider setup](docs/providers.md) — Check what your runtime supports, add Noble when needed and transfer keys between clients.
+- [Keys and messages](docs/keys-and-messages.md) — Keep messages readable after a restart and inspect the fields inside a sealed AES message.
+- [Migration guide](docs/migration/index.md) — Identify older keys, keep existing readers working and verify replacements before switching over.
+- [Existing applications](docs/usage.md) — Upgrade from 4.0.5, read older AES records and match another application's encryption settings.
+- [Interactive demo](dist/index.html) — Choose a key system, generate or paste keys, then encrypt, decrypt, sign or verify locally. You can also [try the hosted preview](https://htmlpreview.github.io/?https://github.com/therightstuff/simple-free-encryption-tool/blob/master/dist/index.html) with disposable data.
 
 ## Cryptography 101
 
-**Encrypt a message with AES.** Suppose your server wants to send a private note to a browser. AES uses the same secret key to turn the readable note (*plaintext*) into encrypted data (*ciphertext*) and back again. This is called *symmetric encryption*. Anyone who gets that key can read the note and create another one.
+Imagine sending “Meet at noon” to a colleague through a service that stores messages. You want the service to carry the note without reading it. Your colleague also wants to know whether anyone changed the note and who sent it. Those are three separate questions.
 
-**Detect changes with GCM.** In AES-256-GCM, “256” is the key size in bits, and “GCM” is the way AES is used. A *nonce* means “number used once.” Using a fresh nonce for each encryption under the same key lets you encrypt the same text twice with different results. Reusing one can expose messages and allow forgeries. Each call to `aes.seal` generates the nonce and includes it with the ciphertext and an *authentication tag*. When the browser calls `aes.open`, it checks the tag before returning the note. A changed message or a wrong key makes the check fail. Save or send the whole sealed string and protect the key separately. The package also supports CBC for older data. CBC alone cannot detect tampering.
+### How can we keep the note private and detect changes?
 
-**Share a secret using RSA.** What if the server and browser don't already share a key? RSA uses a pair of keys. The recipient can share the public key and keep the private key secret. A common design is to encrypt a short, randomly generated shared secret with the recipient’s verified public key. The recipient decrypts it with their private key, and both parties can then use AES for the actual messages. RSA has a small input limit, which is why the shared secret is the part encrypted with RSA. The examples below assume one application already holds the AES key.
+If you already share a secret key, **AES-256-GCM** turns the readable note (*plaintext*) into encrypted data (*ciphertext*). Your colleague uses the same key to read it. This is symmetric encryption. The number 256 is the key length in bits.
 
-**Sign a message to identify its sender.** A sender signs the original text with their private signing key. A recipient who trusts the corresponding public key can verify the signature and detect edits to the text. The text can remain public. Signing and encryption use different operations and padding schemes, so use `rsa.sign` and `rsa.verify` when you need a signature.
+GCM adds an authentication tag. The reader checks the tag before revealing the note. A wrong key or a changed message fails that check. Each encryption under the same key needs a fresh value called a *nonce*. Reusing one can expose messages and allow forgeries.
 
-## Try it in Node.js
+The package’s sealed message includes the nonce, ciphertext and tag. Save the whole string and protect the key separately. For applications that manage their own fields, the package also provides classic AES-GCM and AES-CBC. **CBC alone cannot detect tampering.**
 
-Run this in your application folder:
+### What if we have never shared a key?
 
-```sh
-npm install simple-free-encryption-tool
-```
+Your colleague creates a key pair and keeps the private key. You need a trusted way to confirm that the public key belongs to your colleague. If someone substitutes their own key, you could encrypt the note for them instead.
 
-Save this example as `example.cjs` and run `node example.cjs`. It prints `Meet at noon`.
+The methods below differ in how they establish a shared secret. The recipient encryption tools use that secret to derive an AES key for the note. With the older RSA API, your application handles that second step.
 
-```js
-const { aes } = require('simple-free-encryption-tool');
+- **RSA-OAEP** encrypts a short secret chosen by the sender. Its input limit makes it useful for transporting a random key in existing applications.
+- **Elliptic curve key agreement** lets each person combine their private key with the other person’s public key to derive the same secret. The package supports X25519 and ECDH on P-256 and P-384.
+- **ML-KEM-768** is a post-quantum key encapsulation mechanism. It generates a secret for the sender and a record the recipient can use to recover that secret with their private key.
+- **X-Wing** combines classical X25519 and post-quantum ML-KEM-768 into one shared secret. The recipient uses both components to open a single hybrid message.
 
-async function main() {
-    const key = await aes.generateKey();
-    const encrypted = await aes.seal(key, 'Meet at noon');
-    const message = await aes.open(key, encrypted);
-    console.log(message); // Meet at noon
-}
+### Why change what already works?
 
-main().catch(console.error);
-```
+Someone can save encrypted traffic today and try to read it years later. A sufficiently capable quantum computer could break the RSA or elliptic curve keys protecting those messages. That matters most for information that must stay private for a long time.
 
-**Reading it tomorrow?** This example forgets the key when the program exits. To read a saved message, keep the sealed string and load the same secret key. [How to keep a key across restarts](docs/keys-and-messages.md#will-this-still-work-after-a-restart)
+The package discourages RSA below 3072 bits and advises moving from 3072 to 4096 bits or hybrid encryption. These warnings leave existing operations available. Larger RSA keys still provide classical protection. RSA size thresholds do not apply to AES, curves or post-quantum algorithms.
 
-## Use it in a browser
+During a transition you can send different formats to different readers. If you send the same note through RSA and X-Wing, anyone who later opens the RSA copy learns the note. Replacing your stored copy cannot recall one someone else already saved.
 
-Copy [windowSfet.js](dist/js/windowSfet.js) into a folder named `js` beside `index.html`. Put this example in `index.html` and serve it on localhost or HTTPS. The page encrypts a note, then displays the encrypted string and the recovered text.
+### How does my colleague know I sent it?
 
-```html
-<!doctype html>
-<title>Encrypt a note</title>
-<pre id="result"></pre>
-<script src="./js/windowSfet.js"></script>
-<script type="module">
-  const { aes } = window.sfet;
-  const key = await aes.generateKey();
-  const encrypted = await aes.seal(key, 'Meet at noon');
-  const message = await aes.open(key, encrypted);
+Anyone with your colleague’s public key can encrypt a note for them. Anyone holding a shared AES key can create a valid authentication tag. For proof of origin, sign the message with a separate private signing key. Your colleague verifies it with a trusted copy of your public signing key.
 
-  document.getElementById('result').textContent =
-    `Encrypted: ${encrypted}\nDecrypted: ${message}`;
-</script>
-```
+The package supports **RSA**, **Ed25519**, **ECDSA** on P-256 and P-384, and post-quantum **ML-DSA-65** signatures. A **dual signature** requires both Ed25519 and ML-DSA-65 checks to pass. Signing leaves the message readable unless you also encrypt it.
 
-## What else can I do?
+Even a valid signed message can be sent twice. For a one-time instruction, include a unique identifier in the signed message and reject repeats.
 
-- **Send a short secret to one recipient.** Encrypt it with their public key. They use their private key to read it. [RSA encryption](docs/usage.md#send-a-short-secret)
-- **Sign a message.** A recipient who trusts your public key can check that you signed the message and that it arrived unchanged. [Signing example](docs/usage.md#sign-a-message)
-- **Compare two copies of some text.** Calculate a checksum for each and compare the results. [Checksum guide](docs/usage.md#calculate-a-checksum)
+### When is a checksum enough?
 
-## Development
+Use **SHA-256** to compare a file or message with a fingerprint you obtained from a trusted source. If someone can replace both the message and its checksum, the checksum gives you no proof of origin. **MD5** is available only for matching legacy checksums.
 
-Run `npm run verify` before completing code changes. See [local verification and browser setup](docs/development.md). No Sonar subscription or server is required.
+## Development and security
 
-## Where to go next
-
-- [Supply your own IV and use classic AES-GCM or AES-CBC](docs/usage.md#classic-aes-methods)
-- [Extract the IV, ciphertext and tag from a sealed message](docs/keys-and-messages.md#what-does-the-sealed-string-contain)
-- [Read data encrypted by older versions](docs/usage.md#read-existing-encrypted-data)
-- [Report a security issue privately](SECURITY.md) at **security@industrialcuriosity.com**
+- [Development setup](docs/development.md) — Build the browser files and run the full Node.js and browser verification suite.
+- [Security policy](SECURITY.md) — Report a potential vulnerability privately at **security@industrialcuriosity.com**.
 
 [Support the project](https://www.industrialcuriosity.com/p/donate.html)

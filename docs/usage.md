@@ -2,7 +2,7 @@
 
 ## Get the library
 
-**Node.js.** Install with `npm install simple-free-encryption-tool` and load it with `const sfet = require('simple-free-encryption-tool')`. See the [npm quick start](../README.md#try-it-in-nodejs) for a complete example.
+**Node.js.** Install with `npm install simple-free-encryption-tool` and load it with `const sfet = require('simple-free-encryption-tool')`. See the [npm quick start](quick-start.md#start-with-a-shared-aes-key) for a complete example.
 
 **Browser.** Copy [windowSfet.js](../dist/js/windowSfet.js) from this repository into your site's JavaScript folder. Load it before your own script on an HTTPS page or localhost:
 
@@ -10,7 +10,7 @@
 <script src="./js/windowSfet.js"></script>
 ```
 
-Your script can now use `window.sfet.aes`. The calls in the [README example](../README.md#try-it-in-nodejs) work the same way once you set `const { aes } = window.sfet`.
+Your script can now use `window.sfet.aes`. The calls in the [browser example](quick-start.md#browser-with-aes) work the same way once you set `const { aes } = window.sfet`.
 
 ## Upgrading from 4.0.5
 
@@ -82,14 +82,14 @@ Historical C# interoperability examples are in [v2.0.14](https://github.com/ther
 A signature lets someone check that a message came from the holder of a particular private key and has stayed intact. The message remains readable. Give the recipient your public key through a channel they trust. Keep the private key secret.
 
 ```js
-const keys = await sfet.rsa.generateKeys(2048);
+const keys = await sfet.rsa.generateKeys(4096);
 const signature = sfet.rsa.sign(keys.private, 'Approved');
 const valid = sfet.rsa.verify(keys.public, 'Approved', signature); // true
 ```
 
 ## Send a short secret
 
-If an integration requires RSA encryption of a short secret, use `await sfet.rsa.encrypt(publicKey, secret)` and `await sfet.rsa.decrypt(privateKey, encrypted)`. RSA has a small message-size limit. Use sealed messages for ordinary text. RSA key generation also accepts an optional callback with `(error, keys)`.
+If an integration requires RSA encryption of a short secret, use `await sfet.rsa.encrypt(publicKey, secret)` and `await sfet.rsa.decrypt(privateKey, encrypted)`. RSA has a small message-size limit. Use sealed messages for ordinary text. RSA key generation also accepts an optional callback with `(error, keys)`. RSA below 3072 bits is discouraged. At 3072 bits the package advises upgrading to 4096 or hybrid encryption. [Check warning bands and migrate](migration/index.md).
 
 ## Calculate a checksum
 
@@ -103,4 +103,4 @@ Use `await sfet.sha256.hash(text)` to get a fingerprint you can compare with a t
 
 From the checkout, run `npm ci` to install dependencies, then `npm run build` to run the tests and rebuild the browser bundle. Use `npm test` for tests alone. The suite checks AES-GCM against [published OpenSSL examples](https://github.com/openssl/openssl/blob/master/test/recipes/30-test_evp_data/evpciph_aes_common.txt). Open `coverage/index.html` locally for the coverage report.
 
-After building, run `npm run test:browser` to check that Node.js and a real browser can open each other's messages. Set `CHROME_BIN` to your Chromium-based browser executable if it is outside the default Linux location.
+After building, run `npm run test:browser` to check that Node.js and a real browser can open each other's messages. The runner [detects installed Chromium browsers](development.md#browser-configuration) automatically. Set `CHROME_BIN` to require a specific executable.
