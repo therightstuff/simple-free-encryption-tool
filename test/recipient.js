@@ -57,7 +57,7 @@ test.each([suites.P256, suites.P384, suites.X25519, suites.ML_KEM_768])(
         await Promise.all(
             fields.map(async (_, i) => {
                 const changed = fields.slice();
-                changed[i] = (changed[i][0] === 'A' ? 'B' : 'A') + changed[i].slice(1);
+                changed[i] = (changed[i].startsWith('A') ? 'B' : 'A') + changed[i].slice(1);
                 await expect(sfet.recipient.decrypt(pair.privateKey, changed.join('.'))).rejects.toThrow(
                     'Cannot open'
                 );

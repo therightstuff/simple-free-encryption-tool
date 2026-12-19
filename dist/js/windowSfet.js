@@ -6386,12 +6386,12 @@ ${PRIVATE_CLOSING}
     "src/bytes.js"(exports, module) {
       function encode(bytes) {
         let text2 = "";
-        for (let i = 0; i < bytes.length; i += 8192) text2 += String.fromCharCode(...bytes.subarray(i, i + 8192));
+        for (let i = 0; i < bytes.length; i += 8192) text2 += String.fromCodePoint(...bytes.subarray(i, i + 8192));
         return btoa(text2).replaceAll("+", "-").replaceAll("/", "_").replaceAll("=", "");
       }
       function decode(value) {
         if (typeof value !== "string" || !value) throw new TypeError("Expected encoded bytes");
-        const bytes = Uint8Array.from(atob(value.replaceAll("-", "+").replaceAll("_", "/")), (c) => c.charCodeAt(0));
+        const bytes = Uint8Array.from(atob(value.replaceAll("-", "+").replaceAll("_", "/")), (c) => c.codePointAt(0));
         if (encode(bytes) !== value) throw new Error("Noncanonical encoding");
         return bytes;
       }

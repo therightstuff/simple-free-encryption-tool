@@ -601,7 +601,7 @@ async function assertPublisher(page) {
         return {
             local: new URL(logo.currentSrc).origin === location.origin,
             below: title.getBoundingClientRect().bottom <= icon.top,
-            small: parseFloat(getComputedStyle(publisher).fontSize) < parseFloat(getComputedStyle(document.body).fontSize),
+            small: Number.parseFloat(getComputedStyle(publisher).fontSize) < Number.parseFloat(getComputedStyle(document.body).fontSize),
             beside: icon.width > 0 && icon.right <= label.left && icon.top < label.bottom && icon.bottom > label.top
         };
     });

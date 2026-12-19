@@ -16,15 +16,15 @@ const hash = data => createHash('sha256').update(data).digest('hex');
 const plugin = await noble();
 
 // https://datatracker.ietf.org/doc/html/draft-connolly-cfrg-xwing-kem-10
-// First vector. Fixtures use SHA-256 over decoded pk and ct to keep the file small.
+// First vector. expectedSs is the published shared secret (ss). Fixtures use SHA-256 over decoded pk and ct to keep the file small.
 const vector = vectors.xwing;
 const seed = bytes(vector.seed);
 const { publicKey } = xwing.keygen(seed);
 assert.equal(hash(publicKey), vector.publicHash);
 const { cipherText, sharedSecret } = xwing.encapsulate(publicKey, bytes(vector.eseed));
 assert.equal(hash(cipherText), vector.cipherHash);
-assert.equal(hex(sharedSecret), vector.secret);
-assert.equal(hex(await plugin.suites[suites.XWING_10].decapsulate(seed, cipherText)), vector.secret);
+assert.equal(hex(sharedSecret), vector.expectedSs);
+assert.equal(hex(await plugin.suites[suites.XWING_10].decapsulate(seed, cipherText)), vector.expectedSs);
 
 // https://github.com/usnistgov/ACVP-Server/tree/master/gen-val/json-files
 // ML-KEM-keyGen-FIPS203 and ML-DSA-keyGen-FIPS204 internalProjection.json,

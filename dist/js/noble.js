@@ -7463,33 +7463,33 @@ var sfetNoble = (() => {
     "src/noble.js"(exports, module) {
       var providerNames = require_provider_names();
       var { suites } = require_suites();
+      function adapter(algorithm) {
+        return {
+          generate() {
+            const seed = crypto.getRandomValues(new Uint8Array(algorithm.lengths.seed));
+            return { publicKey: algorithm.keygen(seed).publicKey, privateKey: seed };
+          },
+          encapsulate(key) {
+            const { cipherText, sharedSecret } = algorithm.encapsulate(key);
+            return { ciphertext: cipherText, sharedKey: sharedSecret };
+          },
+          decapsulate(seed, ciphertext) {
+            return algorithm.decapsulate(ciphertext, algorithm.keygen(seed).secretKey);
+          },
+          sign(seed, message) {
+            return algorithm.sign(message, algorithm.keygen(seed).secretKey);
+          },
+          verify(key, message, signature) {
+            return algorithm.verify(signature, message, key);
+          }
+        };
+      }
       module.exports = async function noble() {
         const [hybrid, kem, dsa] = await Promise.all([
           Promise.resolve().then(() => (init_hybrid(), hybrid_exports)),
           Promise.resolve().then(() => (init_ml_kem(), ml_kem_exports)),
           Promise.resolve().then(() => (init_ml_dsa(), ml_dsa_exports))
         ]);
-        function adapter(algorithm) {
-          return {
-            generate() {
-              const seed = crypto.getRandomValues(new Uint8Array(algorithm.lengths.seed));
-              return { publicKey: algorithm.keygen(seed).publicKey, privateKey: seed };
-            },
-            encapsulate(key) {
-              const { cipherText, sharedSecret } = algorithm.encapsulate(key);
-              return { ciphertext: cipherText, sharedKey: sharedSecret };
-            },
-            decapsulate(seed, ciphertext) {
-              return algorithm.decapsulate(ciphertext, algorithm.keygen(seed).secretKey);
-            },
-            sign(seed, message) {
-              return algorithm.sign(message, algorithm.keygen(seed).secretKey);
-            },
-            verify(key, message, signature) {
-              return algorithm.verify(signature, message, key);
-            }
-          };
-        }
         return {
           name: providerNames.NOBLE,
           suites: {

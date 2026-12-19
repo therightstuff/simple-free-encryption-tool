@@ -106,7 +106,7 @@ export async function checkRecipients(page) {
             aes.gcm.decrypt(f.key, f.gcm, f.nonce)
         ]);
     }, legacy);
-    assert.deepEqual(original, [true, ...Array(5).fill(legacy.text)]);
+    assert.deepEqual(original, [true, ...new Array(5).fill(legacy.text)]);
     const client = sfet.createClient({ providers: [await noble()] });
     const { suites } = client;
     const exchanges = [
