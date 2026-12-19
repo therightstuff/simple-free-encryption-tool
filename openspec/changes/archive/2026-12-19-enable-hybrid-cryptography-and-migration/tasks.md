@@ -27,22 +27,26 @@
 
 ## 5. Guides and local playground
 
-- [x] 5.1 Review the entire README and existing docs/usage.md and docs/keys-and-messages.md. Preserve badges, preview, security links, examples and anchors. Add a compact navigation section and keep getting started within two short paragraphs plus snippets. Obtain approval before any substantial README restructuring.
+- [x] 5.1 Review the entire README and existing docs/usage.md and docs/keys-and-messages.md. Preserve badges, preview, security links and anchors. Keep the README concise with described links and place runnable examples in the linked guides.
 - [x] 5.2 Incorporate the introduction into README Cryptography 101. Cover installation, offline browser setup, AES and hybrid messages, key backup and recovery in docs/quick-start.md.
 - [x] 5.3 Publish Markdown guides under docs/algorithms/ covering AES, RSA, curves, PQ, hybrid, signatures and hashing. Include diagrams, worked examples, standards, wire formats and strength comparisons.
 - [x] 5.4 Write docs/providers.md and docs/migration/ guides for selection, plugin setup, warnings, mixed recipients, key rotation, historical signatures, storage sizing and rollback.
 - [x] 5.5 List guides with descriptions, using relative README links and direct GitHub links in dist/index.html. Add contextual help beside controls. Add RSA size guidance and local inspection.
 - [x] 5.6 Add accessible local agreement, recipient and signature experiments with provider, timing and byte comparisons. Preserve GCM startup and existing feedback.
-- [x] 5.7 Add disposable migration walkthrough and reset. Test narrow screens, keyboard use, unsupported operations and absence of secret persistence or transmission.
-- [x] 5.8 Use the shared suite constants in demo options, availability checks, migration examples and all runnable guides. Preserve user-facing labels and literal wire-format documentation.
+- [x] 5.7 Show editable keys and records, let users change and restore nonces, and verify mixed-reader migration directly in browser tests. Test narrow screens, keyboard use, unsupported operations and absence of secret persistence or transmission.
+- [x] 5.8 Use the shared suite constants in demo options, availability checks, migration examples and all runnable guides. Label families and relative strength. Preserve literal wire-format documentation.
+- [x] 5.9 Add the linked Industrial Curiosity attribution below the demo heading and verify its offline logo, wording and responsive placement.
 
 ## 6. Release verification
 
 - [x] 6.1 Extend scripts/browser-interop.mjs with bidirectional operations, key interchange and legacy fixtures. Force optional-provider coverage independently of native PQ availability. Preserve sequential shared browser state.
 - [x] 6.2 Verify clean packed installs with and without the optional peer, run Markdown examples by package name and against rebuilt browser scripts, and check all guide targets and anchors.
 - [x] 6.3 Record default and companion sizes, review locked dependencies and advisories, update release notes and docs/development.md for the 5.1.0 target.
-- [x] 6.4 Rebuild both bundles and run npm run verify after the constant migration on the pinned Node version with CHROME_BIN configured. Resolve failures and rerun affected checks. Confirm CI exercises the new checks without weakening existing assertions.
+- [x] 6.4 Rebuild both bundles and run npm run verify after the constant migration on the pinned Node version using automatic discovery unless CHROME_BIN explicitly selects the browser. Resolve failures and rerun affected checks. Confirm CI exercises the new checks without weakening existing assertions.
 - [x] 6.5 Update test inputs and browser scripts to consume the named values. Independently pin wire spellings and check immutability, existing string calls, cross-runtime records and blocked downgrade when the provider is unavailable.
+- [x] 6.6 Document and test browser discovery and explicit selection. Verify the loopback demo command and cover the configured source modules across statements, branches, functions and lines.
+- [x] 6.7 Verify compact inline feedback, centered actions and stable controls at phone and desktop widths.
+- [x] 6.8 Collapse MD5 initially, remember each section independently in sessionStorage and verify refresh, privacy, malformed values and unavailable storage.
 
 ## Verification record before the constant requirement
 
@@ -55,3 +59,10 @@
 
 - `npm run verify` passed on Node 25.9.0 and headless Brave. All 137 tests in 11 suites passed, along with lint, published vectors, packed installation checks, runnable guides and real browser interoperability. Rebuilt windowSfet.js measures 289,711 bytes and noble.js measures 271,238 bytes.
 - The public suite table and its binding resist reassignment. Tests independently pin all ten strings and the X-Wing envelope prefix, exercise pre-constant inputs and confirm a persisted hybrid minimum blocks classical fallback without the provider. The authored production spelling of `xwing10` occurs only in src/suites.js. Compatibility assertions and descriptive wire documentation intentionally retain the literal.
+
+## Verification after demo and tooling updates
+
+- `npm run verify` passed on Node 25.9.0 with automatic Brave discovery. All 165 tests in 14 suites passed with 100% statement, branch, function and line coverage on the configured modules. Both browser bundles, packed release checks, published vectors and browser interoperability passed.
+- The loopback server served the demo and its five assets and returned 404 for the project package manifest. Browser checks cover editable public-key workflows, nonce edits and recovery, mixed readers, compact feedback and stable layout at five viewport widths.
+- Keyboard and pointer tests cover all five disclosure states, including a closed parent with an open nested panel, reload before toggle delivery, malformed preferences, denied reads and failed writes. Refresh clears working values. Only section visibility is saved.
+- The publisher logo matches the supplied PNG. Brave loaded the local image and verified the attribution text, destination, size and placement at five viewport widths from 320 to 1280 pixels.

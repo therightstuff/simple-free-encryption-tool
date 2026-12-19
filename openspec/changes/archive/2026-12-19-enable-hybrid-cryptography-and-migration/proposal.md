@@ -19,8 +19,8 @@ People using 5.0.1 need to exchange messages with older clients while they adopt
 ### Modified Capabilities
 
 - `developer-guidance` adds progressive learning and migration guides.
-- `encryption-demo-interface` adds interactive comparison and transition flows.
-- `crypto-verification` adds provider, format, migration and published example checks.
+- `encryption-demo-interface` adds interactive public-key experiments with editable inputs, stable feedback, links to migration guidance and per-tab section preferences.
+- `crypto-verification` adds browser discovery, coverage, provider, format, migration and published example checks.
 
 ## Impact
 

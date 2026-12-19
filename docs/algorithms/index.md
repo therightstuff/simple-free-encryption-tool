@@ -25,8 +25,16 @@ A bit count describes different objects in different systems. AES-256 has a 256-
 
 These are estimates for the primitives, assuming sound implementations and key generation. See [NIST SP 800-57 Part 1, section 5.6](https://csrc.nist.gov/pubs/sp/800/57/pt1/r5/final). The package recommends moving beyond RSA-3072. RSA-4096 remains vulnerable to future quantum attacks. The number 768 in ML-KEM-768 identifies a parameter set. Applying an RSA size rule to these other algorithms would be misleading.
 
-## How to compare in the demo
+## Try public-key encryption in the demo
 
-Enter the same message under **Compare classical, post-quantum and hybrid keys**. Run X25519, ML-KEM-768 and X-Wing. Compare the public key and ciphertext sizes before setting storage limits. The displayed times reflect this machine and provider, including browser scheduling. They tell you nothing about security strength.
+1. [Start the local demo](../development.md#run-the-demo-locally) and open **Public-key encryption and signatures**. Use disposable keys and messages.
+2. Start with **Hybrid · X-Wing** (the default) or choose an encryption option such as **X25519** or **ML-KEM-768**. Select **Generate key pair** or paste a public key exported by this package. RSA uses PEM. The other systems use JSON.
+3. Enter a message and select **Encrypt**. The encrypted record includes the AES-GCM nonce shown below it. Encrypt the same message again to see the nonce change. RSA encrypts short messages directly and has no separate nonce field.
+4. Clear the message. Change one character of the displayed nonce and select **Decrypt**. Authentication fails. Select **Restore nonce from encrypted text** and decrypt again to recover your message. To open a saved record, choose the same system and paste the matching private key and complete encrypted text.
+5. For signatures, choose a signing algorithm. Sign with the private key, then verify with the public key. Change the message and verify again.
+
+The selector puts hybrid options first, then post-quantum and classical options. The labels describe the individual components. [NIST category 3](https://csrc.nist.gov/pubs/fips/203/final) and [classical security bits](https://www.rfc-editor.org/rfc/rfc9481.html#table-1) use different scales. Combining two components does not add their bit strengths. RSA has a separate size selector.
+
+Switching systems keeps your message and clears the keys and results. **Encoded sizes and timings** retains measurements until you clear the panel or refresh. Local timings depend on the browser and provider.
 
 Before upgrading stored data, check the [migration guide](../migration/index.md). Format compatibility matters even when two records use AES internally.

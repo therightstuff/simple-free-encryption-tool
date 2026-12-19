@@ -53,6 +53,14 @@ For old clients reproduce their exact rsa.encrypt output for short text or wrap 
 
 migration.reEncrypt opens an explicitly identified RSA, sealed, classic GCM, CBC or recipient record in memory, seals for the target and reopens with the target private or symmetric key to compare original bytes. Require independent trusted integrity evidence for CBC. migration.rewrap validates a supplied wrapped AES key against an authenticated sample, wraps the same bytes for the new recipient and verifies recovery. Reject inaccessible keys and mismatched encodings. Return a new verified candidate only. When the sender lacks the target private key, use recipient delivery and a separate recipient-side verification step before application cutover. Never request a remote private key.
 
+### Demo and verification
+
+Serve the checked-in dist directory on loopback through the existing esbuild development dependency. Use the same standalone page for offline use and browser verification. Bundle the publisher’s [site icon](https://industrialcuriosity.com/images/site_icon.png) locally and link the header attribution to the publisher’s homepage. Give visitors one public-key selector with hybrid first, then post-quantum, classical curves by strength and size-selectable RSA. Keep practical migration steps in the guides and exercise mixed readers directly in browser tests. Generate extractable disposable demo keys for inspection. Apply nonce edits to a temporary record on decryption and keep the original intact.
+
+Keep action buttons centered on the input row. Reserve a separate feedback area and size the colored message to its contents. Store only a boolean open state per stable details ID in sessionStorage. Restore valid choices before showing the sections. Keep the markup defaults for absent or invalid values and retain normal in-page toggling if storage fails. Never serialize form values, measurements or cryptographic data.
+
+Use CHROME_BIN as an explicit selection. Otherwise try installed Chromium browsers in order, including Brave, before Playwright's existing Chromium. Report the executable and version and fail visibly if no real browser starts.
+
 ## Risks / Trade-offs
 
 Draft changes, provider regressions and JS timing exposure require exact version locks, vectors, documented limitations and a review of the package envelope and dual signature before production recommendation. A failed vector blocks release. Browser capability gaps disable only affected operations. Retained classical copies and previously intercepted wrappers remain exposed. Rewrapping alone cannot restore secrecy after key compromise. Rotate the data key and re-encrypt where necessary.

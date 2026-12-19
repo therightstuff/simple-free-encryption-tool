@@ -10,7 +10,7 @@ Alice private + Bob public → shared secret ← Bob private + Alice public
                             AES-GCM key
 ```
 
-In the demo comparison tool, select **X25519 agreement**. Each peer derives a key independently. The demo checks the result by encrypting with one key and opening the note with the other. The displayed ciphertext alone cannot recover the key.
+In the [local demo](../development.md#run-the-demo-locally), select **X25519 agreement** under **Public-key encryption and signatures** and generate both pairs. **Encrypt** uses the sender’s private key and recipient’s public key. **Decrypt** uses the recipient’s private key and sender’s public key. Both sides derive the same AES key using the displayed salt and the context `sfet-demo/agreement/v1`. Save the salt with the encrypted text, which already includes the nonce.
 
 Use this example inside the [quick start](../quick-start.md) function.
 

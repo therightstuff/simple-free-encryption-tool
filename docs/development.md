@@ -6,6 +6,16 @@ Use the Node.js version in `.nvmrc` and install the locked dependencies:
 npm ci
 ```
 
+## Run the demo locally
+
+Run `npm run demo` and open http://127.0.0.1:8000/ in your browser. Press Ctrl+C to stop the server.
+
+The server exposes only `dist/` on the loopback interface. The browser bundles are checked in. After changing the library source, run `npm run build` and refresh the page.
+
+Public-key tools, AES and SHA-256 start expanded. Legacy MD5 and the sizes and timings panel start collapsed. When session storage is available, refreshing the tab restores each section’s open or closed state. Refreshing clears keys, messages, files and results.
+
+## Verify changes
+
 Run the complete definition-of-done check:
 
 ```sh

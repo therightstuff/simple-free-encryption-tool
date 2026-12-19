@@ -16,7 +16,7 @@ The package helps you learn how these methods work and move an application to ne
 - [Keys and messages](docs/keys-and-messages.md) — Keep messages readable after a restart and inspect the fields inside a sealed AES message.
 - [Migration guide](docs/migration/index.md) — Identify older keys, keep existing readers working and verify replacements before switching over.
 - [Existing applications](docs/usage.md) — Upgrade from 4.0.5, read older AES records and match another application's encryption settings.
-- [Interactive demo](dist/index.html) — Compare keys, ciphertext sizes and signatures locally. You can also [try the hosted preview](https://htmlpreview.github.io/?https://github.com/therightstuff/simple-free-encryption-tool/blob/master/dist/index.html) with disposable data.
+- [Interactive demo](dist/index.html) — Choose a key system, generate or paste keys, then encrypt, decrypt, sign or verify locally. You can also [try the hosted preview](https://htmlpreview.github.io/?https://github.com/therightstuff/simple-free-encryption-tool/blob/master/dist/index.html) with disposable data.
 
 ## Cryptography 101
 

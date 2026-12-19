@@ -35,6 +35,15 @@ The guides SHALL document provider installation, warning bands, strength compari
 - **WHEN** a reader uses a runnable suite example in Node or the browser
 - **THEN** the example SHALL select suites through the exported constants, including computed recipient map keys, while format descriptions retain the exact serialized strings
 
+### Requirement: Local demo command
+
+The development guide SHALL document how to start, stop and rebuild the local demo and select a browser for verification.
+
+#### Scenario: Run the standalone demo locally
+
+- **WHEN** a developer with installed dependencies runs `npm run demo`
+- **THEN** the server SHALL serve only the checked-in dist directory at http://127.0.0.1:8000/ without requiring another install or a build
+
 ## MODIFIED Requirements
 
 ### Requirement: Release-matched onboarding
@@ -50,3 +59,8 @@ The npm README SHALL explain local Node and browser use, preserve existing badge
 
 - **WHEN** a reader consults Cryptography 101
 - **THEN** they find shared keys, nonce uniqueness, authentication, RSA shared-secret transport, curves, post-quantum and hybrid encryption, signature verification, checksums and migration risks explained in everyday language
+
+#### Scenario: Find runnable examples
+
+- **WHEN** a reader scans the README
+- **THEN** the README SHALL keep runnable code in the linked Markdown guides and give each link a distinct purpose

@@ -8,6 +8,15 @@ import { checkDemo } from './demo-transition.mjs';
 import { checkRecipients } from './recipient-interop.mjs';
 import sfet from '../index.js';
 
+const sectionDefaults = {
+    'demo-rsa': true,
+    'demo-measurements': false,
+    'demo-aes': true,
+    'demo-sha256': true,
+    'demo-md5': false
+};
+const preferencePrefix = 'sfet.demo.section.';
+const md5Preference = preferencePrefix + 'demo-md5';
 const { browser, executablePath } = await launchBrowser(chromium);
 try {
     console.log('Testing with', executablePath, '(Chromium ' + browser.version() + ')');
@@ -45,12 +54,13 @@ try {
         contentType: 'text/html',
         path: fileURLToPath(new URL('index.html', demo))
     }));
-    await page.route(/^http:\/\/localhost\/(?:js|css)\/[\w.-]+$/, route => {
+    await page.route(/^http:\/\/localhost\/(?:js|css|images)\/[\w.-]+$/, route => {
         const asset = new URL(route.request().url()).pathname.slice(1);
         return route.fulfill({ path: fileURLToPath(new URL(asset, demo)) });
     });
     await page.goto('http://localhost/');
     await checkRecipients(page);
+    await checkInitialSections(page);
     const actionRequests = [];
     page.on('request', request => actionRequests.push(request.url()));
     await page.locator('#aesPlaintext').fill('Draft retained during initialization');
@@ -58,7 +68,14 @@ try {
     assert.equal(await page.locator('#aesPlaintext').inputValue(), 'Draft retained during initialization');
     assert.equal(await page.locator('#sfetDemo').count(), 1,
         'rendering the demo again must not replace or duplicate the live page');
+    assert.equal(await page.locator('#trialSuite').inputValue(), sfet.suites.XWING_10);
+    assert.equal(await page.locator('#demo-rsa + #demo-aes').count(), 1);
+    assert.match(await page.locator('#trialProvider').innerText(), /Hybrid.*category 3/i);
+    assert.equal(await page.locator('#demo-migrate').count(), 0);
+    await page.locator('#trialSuite').selectOption(sfet.migration.formats.RSA);
     const labelableFields = [
+        'trialSuite',
+        'rsaNonce',
         'md5Plaintext',
         'md5Hash',
         'sha256Plaintext',
@@ -85,7 +102,7 @@ try {
     assert.match(await page.locator('#rsaVerified').getAttribute('aria-label') ||
         await page.locator('#rsaVerified').getAttribute('aria-labelledby') || '', /.+/);
 
-    await Promise.all(['demo-aes', 'demo-rsa', 'demo-sha256', 'demo-md5'].map(async (id) => {
+    await Promise.all(['demo-aes', 'demo-rsa', 'demo-sha256'].map(async (id) => {
         assert.equal(await page.locator(`#${id}`).evaluate(element => element.open), true,
             `${id} must be expanded initially`);
     }));
@@ -105,19 +122,15 @@ try {
         `${statusId} must stay with its action controls`);
     }));
     /* eslint-disable no-await-in-loop -- One page shares viewport and mode; parallel changes would race the assertions. */
-    for (const width of [390, 1280]) {
+    for (const width of [320, 390, 681, 1025, 1280]) {
         await page.setViewportSize({ width, height: 900 });
+        await assertPublisher(page);
+        await assertStableFeedback(page, width);
+        await assertFeedbackLayout(page);
         assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true,
             `demo must not overflow at ${width}px`);
     }
     /* eslint-enable no-await-in-loop */
-    const md5Summary = page.locator('#demo-md5 summary');
-    await md5Summary.focus();
-    await page.keyboard.press('Space');
-    assert.equal(await page.locator('#demo-md5').evaluate(element => element.open), false);
-    await page.keyboard.press('Space');
-    assert.equal(await page.locator('#demo-md5').evaluate(element => element.open), true);
-
     const copyControls = [
         'copy-md5Plaintext',
         'copy-md5Hash',
@@ -267,10 +280,16 @@ try {
     assert.equal(await page.getByTestId('generate-rsa-keys').isDisabled(), false);
     assert.equal(await page.locator('#keySize').isDisabled(), false);
     await page.evaluate(() => {
-        window.sfet.rsa.generateKeys = () => Promise.reject(new Error('generation failed'));
+        // Hold the failure until the pending controls have been inspected.
+        window.sfet.rsa.generateKeys = () => new Promise((resolve, reject) => {
+            window.__rejectRsaGeneration = reject;
+        });
     });
     await page.getByTestId('generate-rsa-keys').click();
     assert.equal(await page.getByTestId('generate-rsa-keys').isDisabled(), true);
+    await page.waitForFunction(() => typeof window.__rejectRsaGeneration === 'function');
+    assert.equal(await page.locator('#keySize').isDisabled(), true);
+    await page.evaluate(() => window.__rejectRsaGeneration(new Error('generation failed')));
     await assertStatus(page, '#rsaStatus', /unable to generate/i);
     assert.equal(await page.getByTestId('generate-rsa-keys').isDisabled(), false);
     assert.equal(await page.locator('#keySize').isDisabled(), false);
@@ -367,11 +386,9 @@ try {
     assert.deepEqual(browserStorage.writes, []);
     assert.equal(browserStorage.cookie, '');
     assert.deepEqual(browserStorage.local, {});
-    assert.deepEqual(browserStorage.session, {});
+    assert.deepEqual(browserStorage.session, { [md5Preference]: String(true) });
 
-    await page.reload();
-    assert.equal(await page.locator('#aesPlaintext').inputValue(), '');
-    assert.equal(await page.locator('#aesKey').inputValue(), '');
+    await checkSectionRefresh(page);
 
     // Transfer a disposable key explicitly to exercise independent Web Crypto runtimes.
     const portable = await sfet.aes.generateKey({ extractable: true });
@@ -407,6 +424,7 @@ try {
         assert.equal(await cipher.decrypt(key, result.encrypted, result.fresh), 'Browser → Node');
         console.log(`AES-${mode.toUpperCase()} passed in both directions`);
     }));
+    await checkUnavailableStorage(page);
 } finally {
     await browser.close();
 }
@@ -430,4 +448,162 @@ async function assertIconFitsControl(control) {
     assert.equal(icon.width / button.width >= 0.5 && icon.height / button.height >= 0.5, true);
     assert.equal(Math.abs((icon.x + icon.width / 2) - (button.x + button.width / 2)) <= 1, true);
     assert.equal(Math.abs((icon.y + icon.height / 2) - (button.y + button.height / 2)) <= 1, true);
+}
+
+async function assertStableFeedback(page, width) {
+    const shifts = await page.evaluate(() => {
+        const controls = document.querySelectorAll('.transform-actions button, .transform-grid textarea, #generateRsaKeys, #aesKey');
+        const positions = () => Array.from(controls, element => {
+            const { x, y, width, height } = element.getBoundingClientRect();
+            return [x, y, width, height].join(',');
+        });
+        const before = positions();
+        const changes = [];
+        const messages = {
+            rsaStatus: 'Generating keys locally. This can take a moment.',
+            inspectStatus: '2048-bit RSA. Upgrade to RSA-4096 or hybrid X-Wing. All RSA sizes remain vulnerable to quantum attacks.',
+            rsaTextStatus: 'Unable to decrypt. Check the keys and encrypted text, or restore the original nonce.',
+            rsaSigningStatus: 'Unable to verify. Check the algorithm, keys and input.',
+            aesKeyStatus: 'Could not copy AES key. Select the value and copy it manually.',
+            aesStatus: 'Enter or generate a 32-character key before encrypting.',
+            aesDecryptStatus: 'Unable to decrypt this text. Check the key, parameter, and encrypted text.'
+        };
+        for (const [id, message] of Object.entries(messages)) {
+            for (const [type, text] of [['info', 'Working…'], ['error', message], ['success', 'Message encrypted.']]) {
+                window.notify(id, type, text);
+                if (positions().some((position, index) => position !== before[index])) changes.push([id, type]);
+            }
+            window.clearStatus(id);
+        }
+        return changes;
+    });
+    assert.deepEqual(shifts, [], `Feedback moved controls at ${width}px`);
+}
+
+async function assertFeedbackLayout(page) {
+    const layout = await page.evaluate(() => {
+        const offsets = Array.from(document.querySelectorAll('.transform-grid'), grid => {
+            const [first, last] = grid.querySelectorAll('.transform-actions button');
+            const top = first.getBoundingClientRect();
+            const bottom = last.getBoundingClientRect();
+            const field = grid.querySelector('textarea').getBoundingClientRect();
+            // On phones the buttons sit side by side between the two fields.
+            if (top.y === bottom.y) return 0;
+            return Math.abs((top.top + bottom.bottom - field.top - field.bottom) / 2);
+        });
+        const id = 'rsaTextStatus';
+        window.notify(id, 'success', 'Message encrypted.');
+        const bubble = document.getElementById(id).firstElementChild;
+        const range = document.createRange();
+        range.selectNodeContents(bubble);
+        const text = range.getBoundingClientRect();
+        const box = bubble.getBoundingClientRect();
+        window.clearStatus(id);
+        return { offsets, extraWidth: box.width - text.width, extraHeight: box.height - text.height };
+    });
+    assert.ok(layout.offsets.every(offset => offset <= 1), 'Button pairs must be centered on their text areas');
+    assert.ok(layout.extraWidth <= 24 && layout.extraHeight <= 20, 'Short feedback should fit its text and padding');
+}
+
+async function sectionStates(page) {
+    await page.waitForSelector('#sfetDemo');
+    return page.locator('#sfetDemo details').evaluateAll(sections =>
+        Object.fromEntries(sections.map(section => [section.id, section.open])));
+}
+
+async function checkInitialSections(page) {
+    assert.deepEqual(await sectionStates(page), sectionDefaults);
+    assert.deepEqual(await page.evaluate(() => ({ ...sessionStorage })), {});
+    const summary = page.locator('#demo-md5 summary');
+    await summary.focus();
+    await page.keyboard.press('Space');
+    assert.equal(await page.locator('#demo-md5').evaluate(section => section.open), true);
+    await page.keyboard.press('Space');
+    assert.equal(await page.locator('#demo-md5').evaluate(section => section.open), false);
+    await page.keyboard.press('Space');
+    await page.waitForFunction(key => sessionStorage.getItem(key) === String(true), md5Preference);
+    await page.reload();
+    assert.deepEqual(await sectionStates(page), { ...sectionDefaults, 'demo-md5': true });
+}
+
+async function checkSectionRefresh(page) {
+    await page.locator('#demo-measurements > summary').click();
+    await page.locator('#demo-rsa > summary').click();
+    await page.locator('#demo-aes > summary').click();
+    // Simulate navigation before the queued toggle reaches the section listener.
+    await page.locator('#demo-sha256').evaluate(section => {
+        section.addEventListener('toggle', event => event.stopImmediatePropagation(), { capture: true, once: true });
+    });
+    await page.locator('#demo-sha256 > summary').click();
+    await page.reload();
+    const reversed = Object.fromEntries(Object.entries(sectionDefaults).map(([id, open]) => [id, !open]));
+    assert.deepEqual(await sectionStates(page), reversed);
+    assert.equal(await page.locator('#aesPlaintext').inputValue(), '');
+    assert.equal(await page.locator('#aesKey').inputValue(), '');
+    const restoredFields = await page.locator('#sfetDemo input, #sfetDemo textarea').evaluateAll(fields =>
+        fields.filter(field => field.value).map(field => field.id));
+    assert.deepEqual(restoredFields, []);
+    const preferences = Object.fromEntries(Object.entries(reversed).map(([id, open]) =>
+        [preferencePrefix + id, String(open)]));
+    assert.deepEqual(await page.evaluate(() => ({ ...sessionStorage })), preferences);
+    assert.deepEqual(await page.evaluate(() => window.__sfetStorageWrites), []);
+    assert.equal(await page.locator('#trialHistory li').count(), 0);
+    await page.locator('#demo-rsa > summary').click();
+    assert.equal(await page.locator('#demo-measurements').evaluate(section => section.open), true);
+    await page.locator('#demo-md5 > summary').click();
+    await page.waitForFunction(key => sessionStorage.getItem(key) === String(false), md5Preference);
+    await page.evaluate(prefix => sessionStorage.setItem(prefix + 'demo-aes', 'invalid'), preferencePrefix);
+    await page.reload();
+    assert.deepEqual(await sectionStates(page), { ...sectionDefaults, 'demo-measurements': true, 'demo-sha256': false });
+}
+
+async function checkUnavailableStorage(page) {
+    const errors = [];
+    page.on('pageerror', error => errors.push(error.message));
+    await page.addInitScript(() => {
+        window.failedWrites = 0;
+        Storage.prototype.setItem = () => {
+            window.failedWrites += 1;
+            throw new DOMException('Storage full', 'QuotaExceededError');
+        };
+    });
+    await page.reload();
+    await page.locator('#demo-md5 > summary').click();
+    await page.waitForFunction(() => window.failedWrites > 0);
+    assert.equal(await page.locator('#demo-md5').evaluate(section => section.open), true);
+    await page.addInitScript(() => {
+        Object.defineProperty(window, 'sessionStorage', {
+            get() { throw new DOMException('Storage blocked', 'SecurityError'); }
+        });
+    });
+    await page.reload();
+    assert.deepEqual(await sectionStates(page), sectionDefaults);
+    await page.locator('#demo-md5 > summary').click();
+    await page.locator('#md5Plaintext').fill('abc');
+    await page.getByRole('button', { name: 'Calculate legacy checksum' }).click();
+    await assertStatus(page, '#md5Status', /generated/);
+    assert.equal(await page.locator('#md5Hash').inputValue(), '900150983cd24fb0d6963f7d28e17f72');
+    assert.deepEqual(errors, []);
+}
+
+async function assertPublisher(page) {
+    const link = page.locator('.hero h1 + a');
+    assert.equal(await link.innerText(), 'industrial curiosity');
+    assert.equal(await link.getAttribute('href'), 'https://industrialcuriosity.com/');
+    const placement = await link.evaluate(async publisher => {
+        const logo = publisher.querySelector('img');
+        await logo.decode();
+        const title = publisher.previousElementSibling;
+        const text = document.createRange();
+        text.selectNodeContents(publisher.lastChild);
+        const label = text.getBoundingClientRect();
+        const icon = logo.getBoundingClientRect();
+        return {
+            local: new URL(logo.currentSrc).origin === location.origin,
+            below: title.getBoundingClientRect().bottom <= icon.top,
+            small: parseFloat(getComputedStyle(publisher).fontSize) < parseFloat(getComputedStyle(document.body).fontSize),
+            beside: icon.width > 0 && icon.right <= label.left && icon.top < label.bottom && icon.bottom > label.top
+        };
+    });
+    assert.deepEqual(placement, { local: true, below: true, small: true, beside: true });
 }
