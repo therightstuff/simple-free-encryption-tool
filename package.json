@@ -1,6 +1,6 @@
 {
   "name": "simple-free-encryption-tool",
-  "version": "5.0.1",
+  "version": "5.1.0",
   "description": "AES, RSA, elliptic curve and experimental hybrid encryption for Node and browsers",
   "main": "index.js",
   "scripts": {
