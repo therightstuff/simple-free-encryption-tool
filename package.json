@@ -100,7 +100,7 @@
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
-    "@noble/post-quantum": "0.8.0",
+    "@noble/post-quantum": "0.8.1",
     "coverage-badge-creator": "^2.2.1",
     "esbuild": "^0.28.2",
     "eslint": "^10.17.0",
@@ -116,7 +116,7 @@
     "index.js"
   ],
   "peerDependencies": {
-    "@noble/post-quantum": "0.8.0"
+    "@noble/post-quantum": "0.8.1"
   },
   "peerDependenciesMeta": {
     "@noble/post-quantum": {
